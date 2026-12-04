@@ -100,7 +100,7 @@
   }
 
   const ghosts = new Map(), wasAway = new Set(); // 출정 장면: 문으로 걸어 나가는 용병
-  const hallM = new Map(); // merc id -> {x,y,tx,ty,t,anim,fr,ft,mode}
+  const hallM = new Map(); window.__gm = { hallM, ghosts }; // merc id -> {x,y,tx,ty,t,anim,fr,ft,mode}
   function homeOf(m, idx) {
     if (m.training) { const k = idx % YARD.length; return { x: YARD[k][0] + 4, y: YARD[k][1] - 6, anim: 'attack', mode: 'train' }; }
     if (m.status === 'injured' || m.status === 'resting') { const k = idx % BEDS.length; return { x: BEDS[k][0] + 2, y: BEDS[k][1] + 4, anim: 'rest', mode: 'rest' }; }
