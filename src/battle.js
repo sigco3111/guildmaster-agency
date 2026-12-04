@@ -32,7 +32,7 @@
     const P = { kind: ev.kind, ev, stops: [], strikes: [], texts: [], actors: [], downIds: o.downIds || [], phase: ev.phase || '' };
     order.forEach((m, i) => P.actors.push({ id: 'p' + m.id, mid: m.id, side: 'p', slot: i, x: 160 - (np - 1 - i) * 30, y: GROUND + [0, 9, -8, 5][(np - 1 - i) % 4], m }));
     const ambush = ev.kind === 'surprise';
-    const ne = ambush ? 2 + (R() < .5 ? 1 : 0) : clamp(2 + (R() < .5 ? 1 : 0) + (o.rank >= 3 ? 1 : 0), 2, 4);
+    const ne = ambush ? 2 + (R() < .5 ? 1 : 0) : clamp(np - 1 + (R() < .5 ? 1 : 0) + (o.rank >= 3 ? 1 : 0), 2, 4);
     const en = o.enemy || '적';
     for (let j = 0; j < ne; j++) { const mon = (o.mons && o.mons[j]) || null; const look = mon ? { race: mon.ov.race, cls: mon.cls } : enemyLook(en, j); P.actors.push({ id: 'e' + j, side: 'e', slot: j, x: 218 + j * 30 + (mon && mon.scale > 1 ? 14 : 0), y: GROUND + [0, 9, -8, 5][j % 4], look, mon, scale: mon ? mon.scale : 1, seedKey: seed + j * 31, hits: 2, hp: 2, dead: -1, flee: -1 }); }
     const es = P.actors.filter((a) => a.side === 'e'), ps = P.actors.filter((a) => a.side === 'p');
@@ -180,7 +180,7 @@
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       let v = src ? src[y * W + x] : 0x2a2a22; if (v < 0) v = 0x1a1612;
       let r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255;
-      const k = y > GROUND - 22 ? .62 : .42; const vig = 1 - Math.min(.35, Math.abs(x - W / 2) / W * .5);
+      const k = y > GROUND - 22 ? .52 : .34; const vig = 1 - Math.min(.35, Math.abs(x - W / 2) / W * .5);
       r = r * k * vig | 0; g = g * k * vig | 0; b = b * k * vig | 0;
       if (y > GROUND + 14) { r = r * .7 | 0; g = g * .7 | 0; b = b * .7 | 0; }
       out[y * W + x] = r << 16 | g << 8 | b;
