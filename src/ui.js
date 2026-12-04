@@ -117,14 +117,15 @@
     if (m.status === 'injured' || m.status === 'resting') { const k = idx % Math.min(BEDS.length, 1 + (G.fac.dorm || 1)); return { x: BEDS[k][0] + 2, y: BEDS[k][1] + 4, anim: 'rest', mode: 'rest' }; }
     return null;
   }
+  const doorPuff = () => emitters.push(Object.assign(new T.Light.Emitter('dust', DOOR.x, DOOR.y + 28, Math.floor(Math.random() * 999)), { ttl: 1 }));
   let hallSig = '';
   function updateHall(dt) {
     const sig = JSON.stringify(G.fac) + G.tier; if (sig !== hallSig) { hallSig = sig; buildHall(); }
-    const alive = new Set(); let h0 = null;
+    const alive = new Set();
     G.mercs.forEach((m, idx) => {
       if (m.status === 'away') return; alive.add(m.id);
       let h = hallM.get(m.id);
-      if (!h) { const back = wasAway.has(m.id); wasAway.delete(m.id); const ix = back ? DOOR.x + (Math.random() * 8 - 4) : 120 + Math.random() * 120, iy = back ? DOOR.y + 26 : 100 + Math.random() * 90; if (back) { h0 = [ix, iy]; } h = { x: ix, y: iy, tx: ix, ty: iy, wt: 0, anim: 'idle', fr: 0, ft: 0, mode: 'idle' }; hallM.set(m.id, h); }
+      if (!h) { const back = wasAway.has(m.id); wasAway.delete(m.id); const ix = back ? DOOR.x + (Math.random() * 8 - 4) : 120 + Math.random() * 120, iy = back ? DOOR.y + 26 : 100 + Math.random() * 90; if (back) doorPuff(); h = { x: ix, y: iy, tx: ix, ty: iy, wt: 0, anim: 'idle', fr: 0, ft: 0, mode: 'idle' }; hallM.set(m.id, h); }
       const home = homeOf(m, idx);
       h.dead = false;
       if (home) { if (h.mode !== home.mode) { h.mode = home.mode; h.tx = home.x; h.ty = home.y; } h.home = home; }
@@ -139,7 +140,7 @@
     ghosts.forEach((g, id) => {
       const h = g.h, dx = h.tx - h.x, dy = h.ty - h.y, dist = Math.hypot(dx, dy);
       if (dist > 2) { const sp = 40 * dt; h.x += dx / dist * Math.min(sp, dist); h.y += dy / dist * Math.min(sp, dist); h.anim = 'walk'; h.ft += dt; h.fr = Math.floor(h.ft * 8); }
-      else { ghosts.delete(id); fxList.push && void 0; }
+      else { ghosts.delete(id); doorPuff(); }
       if (hallM.has(id)) ghosts.delete(id);
     });
   }
@@ -213,6 +214,7 @@
         case 'gear': { const p = posOf(e.id); addFx('hitSpark', p.x, p.y); sfx('select', .4); break; }
         case 'recruit': addFx('summonRise', DOOR.x, DOOR.y + 30); sfx('coin', .4); break;
         case 'retire': sfx('cancel', .3); break;
+        case 'bond': { const p = posOf(e.ids[0]); addFx('healAoe', p.x, p.y + 14); sfx('select', .35); break; }
         case 'event': if (e.ev === 'fail' || e.ev === 'poor') sfx('hurt', .25); else sfx('hit', .25); mapEvent(e); break;
         case 'warn': toast(e.text, 'warn'); sfx('cancel', .3); break;
       }

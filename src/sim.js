@@ -263,7 +263,45 @@
       mul *= 1 + (traitSum(m, 'spdMod') || 0) * (w.spd || 0);
       sum += sc * mul;
     });
-    return sum * (1 + morale) * pen;
+    return sum * (1 + morale) * pen * (1 + bondBonus(s, members));
+  }
+  // 용병 사이의 인연: 친구는 같은 파티에서 +4%, 앙숙은 -5%
+  function bondBonus(s, members) {
+    if (!s.bonds || !s.bonds.length) return 0; let b = 0; const ids = members.map(m => m.id);
+    s.bonds.forEach(([a, c, k]) => { if (ids.includes(a) && ids.includes(c)) b += k === 'friend' ? .04 : -.05; });
+    return Math.max(-.1, Math.min(.1, b));
+  }
+  const EVENT_P = .5;
+  function guildEvent(s) {
+    const R = rnd(s); if (!R.chance(EVENT_P)) return;
+    const live = s.mercs.filter(m => m.status === 'idle' || m.status === 'resting');
+    if (live.length < 2) return; s.bonds = s.bonds || [];
+    const pair = () => { const a = R.pick(live); const rest = live.filter(m => m !== a); return [a, R.pick(rest)]; };
+    const has = (a, b) => s.bonds.some(x => (x[0] === a.id && x[1] === b.id) || (x[0] === b.id && x[1] === a.id));
+    const roll = R();
+    if (roll < .3) {
+      const [a, b] = pair();
+      if (has(a, b)) { a.loyalty = clamp(a.loyalty + 2, 0, 100); b.loyalty = clamp(b.loyalty + 2, 0, 100); pushLog(s, `${a.name}와(과) ${b.name}이(가) 술잔을 기울이며 지난 의뢰를 곱씹었다.`, 'info'); return; }
+      s.bonds.push([a.id, b.id, 'friend']); a.loyalty = clamp(a.loyalty + 3, 0, 100); b.loyalty = clamp(b.loyalty + 3, 0, 100);
+      setExpr(a, 'happy', s, DAY * .4); setExpr(b, 'happy', s, DAY * .4);
+      pushLog(s, `${a.name}와(과) ${b.name}이(가) 주점에서 의기투합했다. 함께 나가면 호흡이 잘 맞는다.`, 'good'); fx(s, { kind: 'bond', ids: [a.id, b.id] });
+    } else if (roll < .5) {
+      const [a, b] = pair(); if (has(a, b)) return;
+      s.bonds.push([a.id, b.id, 'rival']); a.loyalty = clamp(a.loyalty - 3, 0, 100); b.loyalty = clamp(b.loyalty - 3, 0, 100);
+      setExpr(a, 'angry', s, DAY * .4); setExpr(b, 'angry', s, DAY * .4);
+      pushLog(s, `${a.name}와(과) ${b.name}이(가) 몫을 두고 말다툼을 벌였다. 같은 파티는 피하는 편이 낫다.`, 'warn');
+    } else if (roll < .7) {
+      const m = R.pick(live), g = 20 + R.int(40) + m.level * 4; s.gold += g; s.stats.goldEarned += g;
+      pushLog(s, `${m.name}이(가) 길에서 주운 주머니를 길드에 내놓았다. 금 +${g}`, 'good'); setExpr(m, 'sly', s, DAY * .3);
+    } else if (roll < .85) {
+      const m = R.pick(live); m.xp += 12 + m.level * 3; setExpr(m, 'dominant', s, DAY * .3);
+      pushLog(s, `${m.name}이(가) 새벽부터 홀로 검을 휘둘렀다. 경험이 조금 쌓였다.`, 'info'); levelUp(s, m);
+    } else {
+      const m = R.pick(live); const st = stats(m, s); m.hp = clamp(m.hp + st.hp * .3, 0, st.hp);
+      pushLog(s, `${m.name}이(가) 잘 먹고 푹 잤다. 몸이 가볍다.`, 'info');
+    }
+    // 떠난 용병의 인연 정리
+    s.bonds = s.bonds.filter(([a, b]) => s.mercs.some(m => m.id === a) && s.mercs.some(m => m.id === b));
   }
   function requiredPower(s, q, phaseMult) {
     const reg = REGIONS[q.region];
@@ -661,6 +699,7 @@
 
   function newDay(s) {
     s.stats.spentToday = 0;
+    try { guildEvent(s); } catch (e) { /* 이벤트 오류가 게임을 멈추지 않게 */ }
     // 임금
     const wages = s.mercs.reduce((a, m) => a + wageOf(m), 0);
     if (s.gold >= wages) { s.gold -= wages; s.wagesPaid = true; if (wages) pushLog(s, `임금 ${wages}금을 지급했다.`, 'info'); }
