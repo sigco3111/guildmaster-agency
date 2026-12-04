@@ -42,8 +42,32 @@
   function portraitEl(m, expr) { const o = mobj(m); const c = P.drawPortrait(o, expr || S.expressionOf(m, G)); return toCanvasEl(c); }
   function faceEl(m) { const cv = portraitEl(m); return cv; }
 
+  // ---------- 선명한 출력 (정수 배율 + 고해상도 글자) ----------
+  const DPR = () => window.devicePixelRatio || 1;
+  function fitK(availCss, w) { const dpr = DPR(); const k = Math.max(1, Math.round(availCss * dpr / w)); return { k, css: Math.min(availCss, w * k / dpr) }; }
+  function labelFont() { return (11 * Math.max(1, Math.round(DPR()))) + 'px Galmuri11, Galmuri9, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif'; }
+  function drawLabel(ctx, text, x, y, k, color) {
+    const dpr = DPR(); ctx.font = labelFont(); ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(3, Math.round(3 * dpr)); ctx.strokeStyle = '#0b0906'; ctx.strokeText(text, Math.round(x * k), Math.round(y * k));
+    ctx.fillStyle = color || '#f0c866'; ctx.fillText(text, Math.round(x * k), Math.round(y * k));
+  }
+  function presentLow(low, lowCv, cv, k) {
+    if (lowCv._ctx == null) lowCv._ctx = lowCv.getContext('2d');
+    lowCv._ctx.putImageData(new ImageData(P.toRGBA(low), low.w, low.h), 0, 0);
+    const c2 = cv._ctx || (cv._ctx = cv.getContext('2d')); c2.imageSmoothingEnabled = false; c2.clearRect(0, 0, cv.width, cv.height); c2.drawImage(lowCv, 0, 0, low.w * k, low.h * k); return c2;
+  }
+  const mkLow = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  let stageK = 1;
+  function layoutStage() {
+    const avail = Math.min(560, document.documentElement.clientWidth); const f = fitK(avail, 384);
+    if (f.k !== stageK || !hallCv._laid) {
+      stageK = f.k; hallCv._laid = true; hallCv.width = 384 * f.k; hallCv.height = 224 * f.k; fxCv.width = 384 * f.k; fxCv.height = 224 * f.k;
+      $('#stage').style.width = f.css + 'px'; $('#stage').style.margin = '0 auto'; hallCv._ctx = null; fxCv._ctx = null;
+    }
+  }
+  window.addEventListener('resize', () => { hallCv._laid = false; });
   // ---------- 길드 홀 ----------
-  const HW = 384, HH = 224, hallCv = $('#hall'), hctx = hallCv.getContext('2d'), fxCv = $('#fxc'), fctx = fxCv.getContext('2d');
+  const HW = 384, HH = 224, hallCv = $('#hall'), fxCv = $('#fxc'), hallLow = mkLow(384, 224), fxLow = mkLow(384, 224);
   let base = null, lights = [], emitters = [];
   const DOOR = { x: 176, y: 44 }, BOARD = { x: 96, y: 76 };
   const YARD = [[262, 120], [310, 120], [262, 164], [310, 164]], BEDS = [[22, 150], [64, 150], [22, 192], [64, 192], [106, 150], [106, 192]];
@@ -115,16 +139,11 @@
     emitters.forEach((e) => { e.update(dt); e.draw(c); });
     const L = lights.concat(drawList.map(({ h }) => ({ x: h.x, y: h.y - 14, r: 20, i: .35 })));
     T.Light.applyLighting(c, L, { ambient: .6, tint: [22, 14, 6], levels: 8, time: hallT });
-    // 시설 표시: 간판 위 레벨 숫자 (글꼴)
-    if (fontReady) {
-      T.Text.drawText(c, '의뢰', BOARD.x - 8, BOARD.y + 12, 0xf0c866, { outline: 0x120e08 });
-      T.Text.drawText(c, '훈련장', YARD[0][0] - 2, YARD[0][1] - 18, 0xd6c08a, { outline: 0x120e08 });
-      T.Text.drawText(c, '숙소', 30, 134, 0xd6c08a, { outline: 0x120e08 });
-      T.Text.drawText(c, '출정구', DOOR.x - 14, 38, 0xd6c08a, { outline: 0x120e08 });
-      floats.update(dt); floats.draw(c);
-    }
+    if (fontReady) { floats.update(dt); floats.draw(c); }
     const [ox, oy] = shake.update(dt);
-    hctx.putImageData(new ImageData(P.toRGBA(c), HW, HH), 0, 0);
+    layoutStage();
+    const hx = presentLow(c, hallLow, hallCv, stageK);
+    drawLabel(hx, '의뢰', BOARD.x + 8, BOARD.y + 18, stageK); drawLabel(hx, '훈련장', YARD[0][0] + 26, YARD[0][1] - 12, stageK, '#e4d2a0'); drawLabel(hx, '숙소', 52, 140, stageK, '#e4d2a0'); drawLabel(hx, '출정구', DOOR.x, 36, stageK, '#e4d2a0');
     if (ox || oy) { hallCv.style.transform = `translate(${ox}px,${oy}px)`; } else hallCv.style.transform = '';
     // pixelfx 오버레이
     if (fxList.length) {
@@ -134,8 +153,9 @@
         if (f.fx.t > (f.mod.meta.duration || 1.5) + .2) fxList.splice(i, 1);
       }
       const out = new Uint8ClampedArray(HW * HH * 4); FX.composite(fr, out, null);
-      fctx.putImageData(new ImageData(out, HW, HH), 0, 0);
-    } else if (fxCv._dirty) { fctx.clearRect(0, 0, HW, HH); }
+      const fl = fxLow.getContext('2d'); fl.putImageData(new ImageData(out, HW, HH), 0, 0);
+      const fc = fxCv._ctx || (fxCv._ctx = fxCv.getContext('2d')); fc.imageSmoothingEnabled = false; fc.clearRect(0, 0, fxCv.width, fxCv.height); fc.drawImage(fxLow, 0, 0, HW * stageK, HH * stageK);
+    } else if (fxCv._dirty) { (fxCv._ctx || (fxCv._ctx = fxCv.getContext('2d'))).clearRect(0, 0, fxCv.width, fxCv.height); }
     fxCv._dirty = fxList.length > 0;
   }
   function addFx(name, x, y, opt) {
@@ -202,7 +222,7 @@
         let guard = 0; while (acc >= 1 && guard++ < 80) { const step = Math.min(acc, 10); S.tick(G, step); acc -= step; }
         saveAcc += dt; if (saveAcc > 8) { saveAcc = 0; save(); }
       }
-      updateHall(running ? dt : 0); drainFx(); renderHall(running ? dt : dt * .0);
+      mapT += dt; drawMap(); updateHall(running ? dt : 0); drainFx(); renderHall(running ? dt : dt * .0);
       uiAcc += dt; if (uiAcc > 1 && !pointerDown && !ui.modal) { uiAcc = 0; refresh(); }
     }
     requestAnimationFrame(frame);
@@ -211,6 +231,7 @@
   // ---------- UI ----------
   const TABS = [['quest', '의뢰'], ['merc', '용병'], ['fac', '시설'], ['map', '지도'], ['log', '기록'], ['set', '설정']];
   function buildTabs() {
+    ui.lastHtml = null;
     const nav = $('#tabs'); nav.innerHTML = '';
     TABS.forEach(([k, n]) => { const b = el('button', k === tab ? 'on' : '', n + '<span class="n" data-n="' + k + '"></span>'); b.dataset.tab = k; nav.appendChild(b); });
   }
@@ -231,8 +252,10 @@
     const f = { quest: panelQuest, merc: panelMerc, fac: panelFac, map: panelMap, log: panelLog, set: panelSet }[tab];
     const keepTa = document.activeElement && document.activeElement.tagName === 'TEXTAREA';
     if (keepTa) return;
-    p.innerHTML = ''; f(p); window.scrollTo(0, y);
-    if (tab === 'map') mapAfter();
+    const tmp = document.createElement('div'); f(tmp); const html = tab + '|' + tmp.innerHTML;
+    if (html === ui.lastHtml) return;
+    ui.lastHtml = html; p.innerHTML = ''; while (tmp.firstChild) p.appendChild(tmp.firstChild); window.scrollTo(0, y);
+    const slot = $('#mapslot'); if (slot) slot.appendChild(mapCanvas());
   }
   function questCard(q) {
     const T_ = TYPES[q.type], R_ = REGIONS[q.region];
@@ -405,12 +428,16 @@ MIT License. Copyright (c) 2026 sigco3111.
     let cur = ex.y * MW + ex.x, path = []; if (prev[cur] === -2) { cur = q[q.length - 1]; } while (cur !== -1) { path.push([cur % MW, (cur / MW) | 0]); cur = prev[cur]; } path.reverse();
     mapCache = { key, map, frames, path: path.length > 1 ? path : [[sp.x, sp.y], [sp.x, sp.y]] }; return mapCache;
   }
-  let mapT = 0;
+  let mapT = 0, mapLow = null, mapK = 0;
+  function mapCanvas() {
+    if (!ui.mapCv) { ui.mapCv = document.createElement('canvas'); ui.mapCv.id = 'mapc'; mapLow = mkLow(MW * 16, MH * 16); }
+    return ui.mapCv;
+  }
   function panelMap(p) {
     const e = G.exps.find((x) => x.id === ui.watch) || G.exps[0];
     if (!e) { p.appendChild(el('div', 'card s', '출정 중인 파티가 없다. 의뢰를 보내면 여기서 길을 따라가는 모습을 볼 수 있다.')); p.appendChild(el('h2', '', '지역')); Object.keys(REGIONS).forEach((r) => p.appendChild(el('div', 'card', `<b>${REGIONS[r].name}</b> <span class="s">${G.codex.regions[r] ? '방문함' : '미지'} · 난이도 x${REGIONS[r].mult} · ${G.intel[r] ? '정찰 ' + G.intel[r] : ''}</span>`))); return; }
     ui.watch = e.id;
-    const cv = el('canvas'); cv.id = 'mapc'; cv.width = MW * 16; cv.height = MH * 16; p.appendChild(cv);
+    const slot = el('div'); slot.id = 'mapslot'; slot.style.lineHeight = '0'; p.appendChild(slot);
     p.appendChild(el('div', 'card', `<div class="t"><span class="badge rk">${RANKS[e.quest.rank]}</span><b>${esc(e.quest.title)}</b></div><div class="s">${REGIONS[e.quest.region].name} · ${esc(S.partyMembers(G, e.ids).map((m) => m.name).join(', '))}</div>`));
     G.exps.length > 1 && G.exps.forEach((x) => { const b = el('button', 'sm' + (x.id === e.id ? ' pri' : ''), esc(x.quest.title)); b.dataset.act = 'watch'; b.dataset.id = x.id; b.style.margin = '0 4px 4px 0'; p.appendChild(b); });
     p.appendChild(el('h2', '', '보고'));
@@ -418,16 +445,17 @@ MIT License. Copyright (c) 2026 sigco3111.
   }
   function mapAfter() { }
   function drawMap() {
-    const cv = $('#mapc'); if (!cv || tab !== 'map') return; const e = G.exps.find((x) => x.id === ui.watch); if (!e) return;
-    const mc = mapFor(e); const ctx = cv.getContext('2d'); const fr = mc.frames[Math.floor(mapT * 2) % 2];
-    const pr = Math.min(1, Math.max(0, (G.t - e.start) / Math.max(1, e.end - e.start))); const pos = pr * (mc.path.length - 1); const i0 = Math.floor(pos), f = pos - i0;
+    const cv = ui.mapCv; if (!cv || tab !== 'map' || !cv.isConnected) return; const e = G.exps.find((x) => x.id === ui.watch); if (!e) return;
+    const f = fitK(Math.min(560, document.documentElement.clientWidth) - 16, MW * 16);
+    if (f.k !== mapK) { mapK = f.k; cv.width = MW * 16 * f.k; cv.height = MH * 16 * f.k; cv._ctx = null; cv.style.width = f.css + 'px'; cv.style.height = (f.css * MH / MW) + 'px'; }
+    const mc = mapFor(e); const fr = mc.frames[Math.floor(mapT * 2) % 2];
+    const pr = Math.min(1, Math.max(0, (G.t - e.start) / Math.max(1, e.end - e.start))); const pos = pr * (mc.path.length - 1); const i0 = Math.floor(pos), fq = pos - i0;
     const a = mc.path[i0], b = mc.path[Math.min(mc.path.length - 1, i0 + 1)];
-    const c = new P.Canvas(cv.width, cv.height); c.px.set(fr.px);
-    const ms = S.partyMembers(G, e.ids); const x0 = (a[0] + (b[0] - a[0]) * f) * 16 + 8, y0 = (a[1] + (b[1] - a[1]) * f) * 16 + 14;
+    const c = new P.Canvas(MW * 16, MH * 16); c.px.set(fr.px);
+    const ms = S.partyMembers(G, e.ids); const x0 = (a[0] + (b[0] - a[0]) * fq) * 16 + 8, y0 = (a[1] + (b[1] - a[1]) * fq) * 16 + 14;
     const evNow = e.out.events.some((v) => v.kind !== 'depart' && v.kind !== 'return' && Math.abs(e.start + v.at - G.t) < 14);
     ms.forEach((m, k) => { const mo = mobj(m); const anim = evNow ? 'attack' : 'walk'; const n = P.animFrames(mo, anim) || 1; const sp = sprite(mo, m.id, anim, Math.floor(mapT * 7) % n, S.expressionOf(m, G)); stamp(c, sp, x0 - 16 - (k % 2) * 12 + (k > 1 ? 6 : 0), y0 - 28 - Math.floor(k / 2) * 10 + (k % 2) * 4); });
-    if (fontReady) { const ex = mc.path[mc.path.length - 1]; T.Text.drawText(c, '목적지', ex[0] * 16 - 6, ex[1] * 16 - 14, 0xf0c866, { outline: 0x120e08 }); }
-    ctx.putImageData(new ImageData(P.toRGBA(c), c.w, c.h), 0, 0);
+    const c2 = presentLow(c, mapLow, cv, mapK); const ex = mc.path[mc.path.length - 1]; drawLabel(c2, '목적지', Math.min(MW * 16 - 26, Math.max(26, ex[0] * 16 + 8)), Math.max(8, ex[1] * 16 - 6), mapK);
   }
 
   // ---------- 이벤트 ----------
@@ -488,12 +516,14 @@ MIT License. Copyright (c) 2026 sigco3111.
   function demoStart() {
     const m = /auto=(\d+)/.exec(location.hash); if (!m) return false;
     G = S.newGame(7); for (let i = 0; i < +m[1] * 144; i++) { S.tick(G, 10); } G.fxq.length = 0; const t = /tab=(\w+)/.exec(location.hash); if (t) tab = t[1];
+    if (/exp/.test(location.hash)) { const q = G.board[0], bp = S.bestParty(G, q, S.idleMercs(G), 0); if (bp) { const r = S.dispatch(G, q.id, bp.ids); if (r.ok) ui.watch = r.exp.id; } }
     running = /run/.test(location.hash); $('#title').hidden = true; buildTabs(); refresh(); return true;
   }
   buildHall();
   (async () => { try { await T.Text.loadFont(window.GALMURI9_B64); fontReady = true; } catch (e) { console.warn('font', e); } if (!demoStart()) startTitle(); })();
+  if (/debug/.test(location.hash)) { let n = 0; new MutationObserver((m) => { n += m.length; document.title = 'mut=' + n + ' map=' + (ui.mapCv && ui.mapCv.isConnected); }).observe($('#panel'), { childList: true, subtree: true }); }
   window.GM = { get G() { return G; }, S, act, sfx, addFx, setTab: (t) => { tab = t; buildTabs(); refresh(); }, speed: (v) => { speed = v; }, run: (v) => { running = v; } };
   // 지도 애니메이션
-  setInterval(() => { if (G && tab === 'map') { mapT += .1; drawMap(); } }, 100);
+
   requestAnimationFrame(frame);
 })();
