@@ -44,7 +44,7 @@
 
   // ---------- 선명한 출력 (정수 배율 + 고해상도 글자) ----------
   const DPR = () => window.devicePixelRatio || 1;
-  function fitK(availCss, w) { const dpr = DPR(); const dev = Math.max(w, Math.round(availCss * dpr)); return { k: dev / w, dev, css: dev / dpr }; }
+  function fitK(availCss, w) { const dpr = DPR(); const k = Math.max(1, Math.floor(Math.round(availCss * dpr) / w)); return { k, dev: w * k, css: w * k / dpr }; }
   function labelFont() { return (11 * Math.max(1, Math.round(DPR()))) + 'px Galmuri11, Galmuri9, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif'; }
   function drawLabel(ctx, text, x, y, k, color) {
     const dpr = DPR(); ctx.font = labelFont(); ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
@@ -59,7 +59,7 @@
   const mkLow = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
   let stageK = 1;
   function layoutStage() {
-    const avail = Math.min(720, document.documentElement.clientWidth); const f = fitK(avail, 384);
+    const avail = Math.min(768, document.documentElement.clientWidth); const f = fitK(avail, 384);
     if (f.k !== stageK || !hallCv._laid) {
       stageK = f.k; hallCv._laid = true; hallCv.width = f.dev; hallCv.height = Math.round(f.dev * 224 / 384); fxCv.width = hallCv.width; fxCv.height = hallCv.height;
       $('#stage').style.width = f.css + 'px'; $('#stage').style.margin = '0 auto'; hallCv._ctx = null; fxCv._ctx = null;
@@ -450,7 +450,7 @@ MIT License. Copyright (c) 2026 sigco3111.
   function mapAfter() { }
   function drawMap() {
     const cv = ui.mapCv; if (!cv || tab !== 'map' || !cv.isConnected) return; const e = G.exps.find((x) => x.id === ui.watch); if (!e) return;
-    const f = fitK(Math.min(720, document.documentElement.clientWidth) - 16, MW * 16);
+    const f = fitK(Math.min(768, document.documentElement.clientWidth) - 16, MW * 16);
     if (f.k !== mapK) { mapK = f.k; cv.width = f.dev; cv.height = Math.round(f.dev * MH / MW); cv._ctx = null; cv.style.width = f.css + 'px'; cv.style.height = (cv.height / DPR()) + 'px'; }
     const mc = mapFor(e); const fr = mc.frames[Math.floor(mapT * 2) % 2];
     const pr = Math.min(1, Math.max(0, (G.t - e.start) / Math.max(1, e.end - e.start))); const pos = pr * (mc.path.length - 1); const i0 = Math.floor(pos), fq = pos - i0;
