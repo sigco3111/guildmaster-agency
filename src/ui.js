@@ -9,6 +9,8 @@
   const SAVE = 'gm-agency-save-v1', BACKUP = 'gm-agency-backup-v1', PREF = 'gm-agency-pref-v1';
   let G = null, running = false, speed = 1, soundOn = true, tab = 'quest', pointerDown = false;
   const ui = { selMerc: null };
+  { let rd = null; // 팝업 안을 다시 그려도 스크롤 위치를 유지한다
+    Object.defineProperty(ui, 'redraw', { get() { return rd; }, set(f) { rd = (b) => { const sh = document.querySelector('#modal .sheet'); const y = sh ? sh.scrollTop : 0; f(b); if (sh) sh.scrollTop = y; }; } }); }
   try { const pr = JSON.parse(localStorage.getItem(PREF) || '{}'); if (pr.speed) speed = pr.speed; if (pr.sound === false) soundOn = false; } catch (e) { }
   const savePref = () => { try { localStorage.setItem(PREF, JSON.stringify({ speed, sound: soundOn })); } catch (e) { } };
 
@@ -258,7 +260,7 @@
     if (keepTa) return;
     const tmp = document.createElement('div'); f(tmp); const html = tab + '|' + tmp.innerHTML;
     if (html === ui.lastHtml) return;
-    ui.lastHtml = html; p.innerHTML = ''; while (tmp.firstChild) p.appendChild(tmp.firstChild); window.scrollTo(0, y);
+    p.style.minHeight = p.offsetHeight + 'px'; ui.lastHtml = html; p.innerHTML = ''; while (tmp.firstChild) p.appendChild(tmp.firstChild); window.scrollTo(0, y); p.style.minHeight = '';
     const slot = $('#mapslot'); if (slot) slot.appendChild(mapCanvas());
   }
   function questCard(q) {
