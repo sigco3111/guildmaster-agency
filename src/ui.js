@@ -229,6 +229,14 @@
     for (let i = emitters.length - 1; i >= 6; i--) { emitters[i].ttl -= 1 / 60; if (emitters[i].ttl <= 0) emitters.splice(i, 1); }
   }
   function mapEvent() { }
+  const r1 = (x) => Math.round(x * 10) / 10;
+  const FXN = { atk: '공격', mag: '마력', def: '방어', hp: '체력', spd: '속도', luk: '행운', morale: '사기', heal: '치유', gold: '골드', wage: '임금' };
+  function fmtFx(fx) {
+    return Object.entries(fx).map(([k, v]) => {
+      if (k === 'vs' && v && typeof v === 'object') return Object.entries(v).map(([t, x]) => ((TYPES[t] && TYPES[t].name) || t) + ' 의뢰 +' + Math.round(x * 100) + '%').join(' ');
+      return (FXN[k] || k) + ' +' + Math.round(v * 100) + '%';
+    }).join(' · ');
+  }
 
   // ---------- 저장 ----------
   function save() { try { localStorage.setItem(SAVE, S.serialize(G)); return true; } catch (e) { toast('저장 실패: 저장소가 가득 찼다', 'bad'); return false; } }
@@ -426,11 +434,11 @@
       body.innerHTML = ''; const st = S.stats(m2, G); const r = el('div', 'mrow'); const pc = faceEl(m2); pc.style.width = '72px'; pc.style.height = '72px'; r.appendChild(pc);
       r.appendChild(el('div', 'g', `<div class="t"><b style="font-size:16px">${esc(m2.name)}</b></div><div class="s">${JOBS[m2.job].name} · Lv${m2.level} (${Math.floor(m2.xp)}/${S.xpNeed(m2.level)}) · ${statusText(m2)}</div><div class="s">의뢰 ${m2.quests}회 · 충성 ${Math.round(m2.loyalty)} · 장비 ${m2.gear}</div>`));
       body.appendChild(r);
-      body.appendChild(el('div', 'card', `체력 ${Math.round(m2.hp)}/${st.hp} · 공격 ${st.atk} · 마력 ${st.mag} · 방어 ${st.def} · 속도 ${st.spd} · 행운 ${st.luk}<div class="s">${m2.traits.map((t) => `<span class="tag">${TRAITS[t].name}</span> ${TRAITS[t].desc}`).join('<br>')}</div>`));
+      body.appendChild(el('div', 'card', `체력 ${Math.round(m2.hp)}/${Math.round(st.hp)} · 공격 ${r1(st.atk)} · 마력 ${r1(st.mag)} · 방어 ${r1(st.def)} · 속도 ${r1(st.spd)} · 행운 ${r1(st.luk)}<div class="s">${m2.traits.map((t) => `<span class="tag">${TRAITS[t].name}</span> ${TRAITS[t].desc}`).join('<br>')}</div>`));
       body.appendChild(el('h2', '', '스킬 (남은 점수 ' + m2.sp + ')'));
       TREE[m2.job].forEach((n, i) => {
         const have = m2.skills.includes(i), req = D.NODE_REQ[i]; const row = el('div', 'skill' + (have ? ' have' : ''));
-        row.appendChild(el('div', 'g', `${have ? '■' : '□'} <b>${n.name}</b> <span class="s">${Object.entries(n.fx).map(([k, v]) => k + ' +' + Math.round(v * 100) + '%').join(' ')}${req != null ? ' · 선행 ' + TREE[m2.job][req].name : ''}</span>`));
+        row.appendChild(el('div', 'g', `${have ? '■' : '□'} <b>${n.name}</b> <span class="s">${fmtFx(n.fx)}${req != null ? ' · 선행 ' + TREE[m2.job][req].name : ''}</span>`));
         if (!have) { const b = el('button', 'sm', D.NODE_COST[i] + '점'); b.dataset.act = 'skill'; b.dataset.id = i; if (m2.sp < D.NODE_COST[i] || (req != null && !m2.skills.includes(req))) b.disabled = true; row.appendChild(b); }
         body.appendChild(row);
       });
