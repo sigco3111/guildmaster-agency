@@ -450,7 +450,7 @@ MIT License. Copyright (c) 2026 sigco3111.
   function mapAfter() { }
   function drawMap() {
     const cv = ui.mapCv; if (!cv || tab !== 'map' || !cv.isConnected) return; const e = G.exps.find((x) => x.id === ui.watch); if (!e) return;
-    const f = fitK(Math.min(768, document.documentElement.clientWidth) - 16, MW * 16);
+    const f = fitK(Math.min(768, document.documentElement.clientWidth), MW * 16);
     if (f.k !== mapK) { mapK = f.k; cv.width = f.dev; cv.height = Math.round(f.dev * MH / MW); cv._ctx = null; cv.style.width = f.css + 'px'; cv.style.height = (cv.height / DPR()) + 'px'; }
     const mc = mapFor(e); const fr = mc.frames[Math.floor(mapT * 2) % 2];
     const pr = Math.min(1, Math.max(0, (G.t - e.start) / Math.max(1, e.end - e.start))); const pos = pr * (mc.path.length - 1); const i0 = Math.floor(pos), fq = pos - i0;
