@@ -46,7 +46,7 @@
 
   // ---------- 선명한 출력 (정수 배율 + 고해상도 글자) ----------
   const DPR = () => window.devicePixelRatio || 1;
-  function fitK(availCss, w) { const dpr = DPR(); const k = Math.max(1, Math.floor(Math.round(availCss * dpr) / w)); return { k, dev: w * k, css: w * k / dpr }; }
+  function fitK(availCss, w) { const dpr = DPR(); const av = Math.max(64, Math.round(availCss * dpr)), k = Math.floor(av / w); const dev = (k >= 1 && av - k * w < .25 * w) ? k * w : av; return { k: dev / w, dev, css: dev / dpr }; }
   function labelFont() { return (11 * Math.max(1, Math.round(DPR()))) + 'px Galmuri11, Galmuri9, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif'; }
   function drawLabel(ctx, text, x, y, k, color) {
     const dpr = DPR(); ctx.font = labelFont(); ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
