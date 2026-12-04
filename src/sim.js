@@ -176,12 +176,13 @@
   function allowedRanks(tier) {
     return { min: Math.max(0, tier - 1), max: Math.min(5, tier + 1) };
   }
-  function genQuest(s, R) {
+  function genQuest(s, R, capRank) {
     const type = R.pick(TYPE_IDS);
     const regs = REGION_IDS.filter(r => REGIONS[r].tier <= s.tier);
     const region = R.pick(regs);
     const { min, max } = allowedRanks(s.tier);
-    const rank = clamp(min + R.int(max - min + 1) + (R.chance(.15) ? 1 : 0) - (R.chance(.2) ? 1 : 0), 0, Math.min(5, s.tier + 1));
+    let rank = clamp(min + R.int(max - min + 1) + (R.chance(.15) ? 1 : 0) - (R.chance(.2) ? 1 : 0), 0, Math.min(5, s.tier + 1));
+    if (capRank != null) rank = R.int(capRank + 1);
     const reg = REGIONS[region];
     const enemy = reg.enemies[Math.min(reg.enemies.length - 1, Math.floor(rank / 2) + (R.chance(.4) ? 1 : 0))];
     let title, client = '';
@@ -214,10 +215,12 @@
       if (s.board.some(o => o.title === q.title)) continue;
       s.board.push(q);
     }
-    // 초보 길드도 시작할 수 있게 쉬운 의뢰를 항상 2건은 둔다
-    let easy = s.board.filter(q => q.rank === 0).length, g2 = 0;
-    while (easy < 2 && g2++ < 30) {
-      const q = genQuest(s, R); if (q.rank !== 0 || s.board.some(o => o.title === q.title)) continue;
+    // 길드 실력에 맞는 쉬운 의뢰를 항상 3건은 둔다: 평판만 높고 레벨이 낮을 때 위임이 멈추지 않게
+    const lvs = s.mercs.map(m => m.level).sort((a, b) => b - a).slice(0, 4), avg = lvs.length ? lvs.reduce((a, b) => a + b, 0) / lvs.length : 1;
+    const safe = clamp(Math.floor((avg - 1) / 3.5), 0, 5), want = safe === 0 ? 2 : 3;
+    let easy = s.board.filter(q => q.rank <= safe).length, g2 = 0;
+    while (easy < want && g2++ < 80) {
+      const q = genQuest(s, R, safe); if (q.rank > safe || s.board.some(o => o.title === q.title)) continue;
       if (s.board.length >= cap) { let hi = 0; s.board.forEach((o, i) => { if (o.rank > s.board[hi].rank) hi = i; }); s.board.splice(hi, 1); }
       s.board.push(q); easy++;
     }
@@ -893,7 +896,7 @@
       if (idle.length < 2) break;
       // 오래 놀면 기준을 조금씩 낮춘다: 위임이 멈춘 것처럼 보이지 않게
       const waited = s.t - (s.lastDispatchT || 0);
-      const target = Math.max(.8, riskTarget(s) - Math.min(.3, waited / 600 * .3));
+      const target = Math.max(.88, riskTarget(s) - Math.min(.3, waited / 300 * .3));
       let pick = null;
       s.board.forEach(q => {
         if (q.rank > rules.maxRank || q.gold < rules.minGold) return;

@@ -602,7 +602,7 @@ MIT License. Copyright (c) 2026 sigco3111.
   function fmtAway(sec) { const m = Math.round(sec / 60); return m >= 60 ? Math.floor(m / 60) + '시간 ' + (m % 60) + '분' : m + '분'; }
   function awayModal(r, awaySec) {
     openModal('자리를 비운 사이', (b) => {
-      b.appendChild(el('div', 's', `${fmtAway(awaySec)} 동안 길드는 스스로 굴러갔다${awaySec > AWAY_CAP ? ' (최대 ' + fmtAway(AWAY_CAP) + '분까지만 따라잡는다)' : ''}. 게임 속에서는 ${r.days}일이 지났다.`));
+      b.appendChild(el('div', 's', `${fmtAway(awaySec)} 동안 길드는 스스로 굴러갔다${awaySec > AWAY_CAP ? ' (최대 ' + fmtAway(AWAY_CAP) + '까지만 따라잡는다)' : ''}. 게임 속에서는 ${r.days}일이 지났다.`));
       const sgn = (v, u) => (v > 0 ? '+' : '') + v + (u || '');
       const cells = [['금', sgn(r.gold)], ['평판', sgn(r.rep)], ['재료', sgn(r.mats)], ['성공', r.wins + '건'], ['실패', r.fails + '건'], ['부상', r.injuries + '명'], ['레벨 합계', sgn(r.levels)], ['출정', r.dispatched + '회']];
       const grid = el('div', 'agrid'); cells.forEach(([k, v]) => grid.appendChild(el('div', 'acell', `<span>${k}</span><b>${v}</b>`))); b.appendChild(grid);
