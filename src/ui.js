@@ -99,6 +99,7 @@
     for (let i = 0; i < 6; i++) { lights.push({ x: 24 + i * 64 + 24, y: 40, r: 56, i: 1.0, flicker: .3 }); const e = new T.Light.Emitter('fire', 24 + i * 64 + 24, 42, 11 + i); emitters.push(e); }
   }
 
+  const ghosts = new Map(), wasAway = new Set(); // 출정 장면: 문으로 걸어 나가는 용병
   const hallM = new Map(); // merc id -> {x,y,tx,ty,t,anim,fr,ft,mode}
   function homeOf(m, idx) {
     if (m.training) { const k = idx % YARD.length; return { x: YARD[k][0] + 4, y: YARD[k][1] - 6, anim: 'attack', mode: 'train' }; }
@@ -106,11 +107,11 @@
     return null;
   }
   function updateHall(dt) {
-    const alive = new Set();
+    const alive = new Set(); let h0 = null;
     G.mercs.forEach((m, idx) => {
       if (m.status === 'away') return; alive.add(m.id);
       let h = hallM.get(m.id);
-      if (!h) { const ix = 120 + Math.random() * 120, iy = 100 + Math.random() * 90; h = { x: ix, y: iy, tx: ix, ty: iy, wt: 0, anim: 'idle', fr: 0, ft: 0, mode: 'idle' }; hallM.set(m.id, h); }
+      if (!h) { const back = wasAway.has(m.id); wasAway.delete(m.id); const ix = back ? DOOR.x + (Math.random() * 8 - 4) : 120 + Math.random() * 120, iy = back ? DOOR.y + 26 : 100 + Math.random() * 90; if (back) { h0 = [ix, iy]; } h = { x: ix, y: iy, tx: ix, ty: iy, wt: 0, anim: 'idle', fr: 0, ft: 0, mode: 'idle' }; hallM.set(m.id, h); }
       const home = homeOf(m, idx);
       h.dead = false;
       if (home) { if (h.mode !== home.mode) { h.mode = home.mode; h.tx = home.x; h.ty = home.y; } h.home = home; }
@@ -121,14 +122,20 @@
       else { h.anim = 'idle'; h.wt -= dt; if (h.wt <= 0) { h.wt = 2 + Math.random() * 5; if (Math.random() < .55) { h.tx = 120 + Math.random() * 120; h.ty = 98 + Math.random() * 90; } } }
       h.ft += dt; const fps = h.anim === 'walk' ? 7 : h.anim === 'attack' ? 6 : 3; h.fr = Math.floor(h.ft * fps);
     });
-    hallM.forEach((h, id) => { if (!alive.has(id)) hallM.delete(id); });
+    hallM.forEach((h, id) => { if (!alive.has(id)) { const m = S.mercById(G, id); if (m && m.status === 'away') { h.tx = DOOR.x; h.ty = DOOR.y + 24; h.home = null; h.mode = 'leave'; ghosts.set(id, { m, h }); wasAway.add(id); } hallM.delete(id); } });
+    ghosts.forEach((g, id) => {
+      const h = g.h, dx = h.tx - h.x, dy = h.ty - h.y, dist = Math.hypot(dx, dy);
+      if (dist > 2) { const sp = 40 * dt; h.x += dx / dist * Math.min(sp, dist); h.y += dy / dist * Math.min(sp, dist); h.anim = 'walk'; h.ft += dt; h.fr = Math.floor(h.ft * 8); }
+      else { ghosts.delete(id); fxList.push && void 0; }
+      if (hallM.has(id)) ghosts.delete(id);
+    });
   }
   const floats = new T.Feel.FloatText(), shake = new T.Feel.Shake(3); const fxList = []; let fontReady = false, hallT = 0, flash = 0;
   function renderHall(dt) {
     hallT += dt;
     const c = new P.Canvas(HW, HH); c.px.set(base.px);
     const drawList = [];
-    G.mercs.forEach((m) => { const h = hallM.get(m.id); if (!h) return; drawList.push({ m, h }); });
+    G.mercs.forEach((m) => { const h = hallM.get(m.id) || (ghosts.get(m.id) || {}).h; if (!h) return; drawList.push({ m, h }); });
     drawList.sort((a, b) => a.h.y - b.h.y);
     drawList.forEach(({ m, h }) => {
       const mo = mobj(m); const n = P.animFrames(mo, h.anim) || 1; const expr = S.expressionOf(m, G);
