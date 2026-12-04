@@ -594,13 +594,13 @@ MIT License. Copyright (c) 2026 sigco3111.
     const bw = battleWindow(e); ui.inBattle = bw ? e.id : null; if (bw) { drawBattle(e, cv, bw, mc); return; } btCur = null;
     const gT = G.t + (running ? Math.min(.999, acc) : 0); // 시뮬은 1분 단위로 튀므로 남은 소수 분까지 더해 매끈하게
     const pr = Math.min(1, Math.max(0, (gT - e.start) / Math.max(1, e.end - e.start))); const total = mc.path.length - 1;
-    const leg = pr < .4 ? 0 : pr < .6 ? 1 : 2; const pos = leg === 0 ? pr / .4 * total : leg === 1 ? total : (1 - (pr - .6) / .4) * total; const i0 = Math.min(total - 1, Math.floor(pos)), fq = Math.min(1, pos - i0);
+    const tf = Math.min(.42, total * 16 / 8 / Math.max(1, e.end - e.start)); const leg = pr < tf ? 0 : pr < 1 - tf ? 1 : 2; const pos = leg === 0 ? pr / tf * total : leg === 1 ? total : (1 - (pr - (1 - tf)) / tf) * total; const i0 = Math.min(total - 1, Math.floor(pos)), fq = Math.min(1, pos - i0);
     const a = mc.path[Math.max(0, i0)], b = mc.path[Math.min(total, i0 + 1)];
     const c = new P.Canvas(MW * 16, MH * 16); c.px.set(fr.px);
     const ms = S.partyMembers(G, e.ids); const x0 = (a[0] + (b[0] - a[0]) * fq) * 16 + 8, y0 = (a[1] + (b[1] - a[1]) * fq) * 16 + 14;
     const evNow = e.out.events.some((v) => v.kind !== 'depart' && v.kind !== 'return' && Math.abs(e.start + v.at - gT) < 14);
     const rv = e.out.events.find((v) => v.kind === 'return'); const atEnd = rv && gT >= e.start + rv.at - 40; const moving = !atEnd && !evNow && pr < 1 && leg !== 1;
-    const dir = (b[0] < a[0] ? -1 : 1) * (leg === 2 ? -1 : 1); const dist = (leg === 0 ? pr / .4 : leg === 1 ? 1 : 1 + (pr - .6) / .4) * total * 16; // 걸은 거리로 걸음 프레임을 정해 발이 미끄러지지 않게
+    const dir = (b[0] < a[0] ? -1 : 1) * (leg === 2 ? -1 : 1); const dist = (leg === 0 ? pr / tf : leg === 1 ? 1 : 1 + (pr - (1 - tf)) / tf) * total * 16; // 걸은 거리로 걸음 프레임을 정해 발이 미끄러지지 않게
     ms.forEach((m, k) => { const mo = mobj(m); const anim = atEnd ? (e.out.result === 'fail' ? 'hit' : e.out.result === 'partial' ? 'idle' : 'victory') : evNow ? 'attack' : moving ? 'walk' : 'idle'; const n = P.animFrames(mo, anim) || 1; const fr2 = anim === 'walk' ? Math.floor((dist + k * 3) / 5) % n : Math.floor(mapT * (anim === 'attack' ? 7 : 4)) % n; const sp = sprite(mo, m.id, anim, fr2, S.expressionOf(m, G)); const bob = anim === 'walk' ? ((Math.floor((dist + k * 3) / 5) % 2) ? 0 : -1) : 0; const ox = -16 - (k % 2) * 12 * dir + (k > 1 ? 6 : 0) * dir + (dir < 0 ? 0 : 0); stampF(c, sp, x0 + ox, y0 - 28 - Math.floor(k / 2) * 10 + (k % 2) * 4 + bob, dir < 0); });
     // 카메라: 파티를 따라가며 2배로 확대해 이동이 더 빠르고 또렷하게 보인다
     const VW = MW * 8, VH = MH * 8; const cx = Math.round(Math.min(MW * 16 - VW, Math.max(0, x0 - VW / 2))), cy = Math.round(Math.min(MH * 16 - VH, Math.max(0, y0 - 16 - VH / 2)));
