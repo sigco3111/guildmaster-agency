@@ -80,3 +80,4 @@ html,body{overflow-anchor:none;scroll-behavior:auto}
 #panel,#panel *{overflow-anchor:none}
 
 .agrid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:8px 0}.acell{background:var(--p1);border:1px solid var(--line);padding:6px 4px;text-align:center}.acell span{display:block;color:var(--dim);font-size:11px}.acell b{font-weight:400;color:var(--acc2);font-size:15px}
+.card.decide{border-color:var(--acc);background:var(--p2)}.card.decide .row .g{flex:1 1 45%;text-align:left}
