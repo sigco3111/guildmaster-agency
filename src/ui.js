@@ -7,12 +7,12 @@
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const SEEN = 'gm-agency-seen-v1', SAVE = 'gm-agency-save-v1', BACKUP = 'gm-agency-backup-v1', PREF = 'gm-agency-pref-v1';
-  let G = null, running = false, speed = 1, soundOn = true, tab = 'quest', pointerDown = false;
+  let battleOff = false, G = null, running = false, speed = 1, soundOn = true, tab = 'quest', pointerDown = false;
   const ui = { selMerc: null };
   { let rd = null; // 팝업 안을 다시 그려도 스크롤 위치를 유지한다
     Object.defineProperty(ui, 'redraw', { get() { return rd; }, set(f) { rd = (b) => { const sh = document.querySelector('#modal .sheet'); const y = sh ? sh.scrollTop : 0; f(b); if (sh) sh.scrollTop = y; }; } }); }
-  try { const pr = JSON.parse(localStorage.getItem(PREF) || '{}'); if (pr.speed) speed = pr.speed; if (pr.sound === false) soundOn = false; } catch (e) { }
-  const savePref = () => { try { localStorage.setItem(PREF, JSON.stringify({ speed, sound: soundOn })); } catch (e) { } };
+  try { const pr = JSON.parse(localStorage.getItem(PREF) || '{}'); if (pr.speed) speed = pr.speed; if (pr.sound === false) soundOn = false; if (pr.noBattle) battleOff = true; } catch (e) { }
+  const savePref = () => { try { localStorage.setItem(PREF, JSON.stringify({ speed, sound: soundOn, noBattle: battleOff })); } catch (e) { } };
 
   // ---------- 소리 ----------
   let actx = null; const sfxCache = {};
@@ -258,7 +258,7 @@
       if (acc > 200) acc = 0;
       saveAcc += dt; if (saveAcc > 8) { saveAcc = 0; guard('save', save); }
     }
-    guard('map', () => { mapT += dt; drawMap(); });
+    guard('map', () => { mapT += dt; mapDt = dt; drawMap(); });
     guard('hall', () => { updateHall(running ? dt : 0); renderHall(running ? dt : 0); });
     guard('fx', drainFx);
     uiAcc += dt; if (uiAcc > 1 && !pointerDown && !ui.modal) { uiAcc = 0; guard('ui', refresh); }
@@ -324,7 +324,7 @@
       const pr = Math.min(1, (G.t - e.start) / Math.max(1, e.end - e.start)); const names = S.partyMembers(G, e.ids).map((m) => m.name).join(', ');
       const evs = e.out.events.filter((v) => e.start + v.at <= G.t && v.kind !== 'depart').slice(-1)[0];
       const c = el('div', 'card tap', `<div class="t"><span class="badge rk">${RANKS[e.quest.rank]}</span><b>${esc(e.quest.title)}</b></div><div class="s">${esc(names)}${e.auto ? ' · 자동' : ''}</div>
-        <div class="bar"><i style="width:${Math.round(pr * 100)}%"></i></div><div class="s">${evs ? esc(evs.text) : '길을 나선다.'}</div>`);
+        <div class="bar"><i style="width:${Math.round(pr * 100)}%"></i></div><div class="s">${ui.inBattle === e.id ? '<b style="color:#e5645a">교전 중</b> · ' : ''}${evs ? esc(evs.text) : '길을 나선다.'}</div>`);
       c.dataset.act = 'watch'; c.dataset.id = e.id; p.appendChild(c);
     });
     p.appendChild(el('h2', '', '의뢰판 (' + G.board.length + '/' + S.boardCap(G) + ')'));
@@ -530,7 +530,46 @@ MIT License. Copyright (c) 2026 sigco3111.
     let cur = ex.y * MW + ex.x, path = []; if (prev[cur] === -2) { cur = q[q.length - 1]; } while (cur !== -1) { path.push([cur % MW, (cur / MW) | 0]); cur = prev[cur]; } path.reverse();
     mapCache = { key, map, frames, path: path.length > 1 ? path : [[sp.x, sp.y], [sp.x, sp.y]] }; return mapCache;
   }
-  let mapT = 0, mapLow = null, mapK = 0;
+  let mapT = 0, mapDt = 0, mapLow = null, mapK = 0;
+  // ---------- 교전 연출 ----------
+  const BT = window.GMBattle, MON = window.GMMonster; const btPlans = new Map(), eobjs = new Map(); let btCur = null, btSkip = new Set();
+  const BTQ = { great: 1, ok: 1, poor: 1, fail: 1 };
+  function battleWindow(e) {
+    if (battleOff || !BT) return null; const evs = e.out.events;
+    for (let i = 0; i < evs.length; i++) {
+      const v = evs[i]; const isS = v.kind === 'surprise'; if (!isS && !(BTQ[v.kind] && BT.FIGHT_TYPES[e.quest.type])) continue;
+      const gap = v.at - (i ? evs[i - 1].at : 0); const Wm = Math.min(isS ? 22 : 40, .85 * gap); if (Wm < 13) continue;
+      const ws = e.start + v.at - Wm; if (G.t >= ws && G.t < e.start + v.at && !btSkip.has(e.id + ':' + i)) return { i, v, ws, Wm, key: e.id + ':' + i };
+    }
+    return null;
+  }
+  function enemyObj(a) { const m = a.mon; const k = m ? m.id : a.id; let o = eobjs.get(k); if (!o) { o = P.create(m ? m.seed : 7, a.look.cls, m ? Object.assign({}, m.ov) : { race: a.look.race }); if (eobjs.size > 80) eobjs.clear(); eobjs.set(k, o); } return o; }
+  function battlePlan(e, w, mc) {
+    let pl = btPlans.get(w.key); if (pl) return pl;
+    const members = S.partyMembers(G, e.ids); const evs = e.out.events; const lastFight = evs.map((x, j) => (BTQ[x.kind] ? j : -1)).filter((j) => j >= 0).pop();
+    const ne = 3; const mons = MON.pack(e.quest.seed + ':' + w.i, e.quest.enemy, e.quest.rank, 4, e.quest.rank >= 4 && w.i === lastFight && w.v.kind !== 'surprise');
+    pl = BT.plan({ ev: w.v, members, roleOf: (m) => JOBS[m.job].role, rank: e.quest.rank, enemy: e.quest.enemy, seed: e.quest.seed, bonds: G.bonds || [], downIds: e.out.down || [], mons });
+    pl.bg = BT.backdrop(mc.frames[0].px); pl.kk = pl.T / (w.Wm / 6);
+    if (btPlans.size > 40) btPlans.clear(); btPlans.set(w.key, pl); return pl;
+  }
+  const btHelp = {
+    sprite: (a, anim, fr) => { if (a.side === 'p') { const m = a.m; return sprite(mobj(m), m.id, anim, fr, S.expressionOf(m, G)); } const o = enemyObj(a); return sprite(o, 'e:' + (a.mon ? a.mon.id : a.id), anim, fr, 'angry'); },
+    frames: (a, anim) => P.animFrames(a.side === 'p' ? mobj(a.m) : enemyObj(a), anim) || 1,
+  };
+  function drawBattle(e, cv, w, mc) {
+    const pl = battlePlan(e, w, mc); const tgt = (G.t - w.ws) / 6;
+    if (!btCur || btCur.key !== w.key) { btCur = { key: w.key, bt: tgt, hit: -1 }; }
+    if (running) btCur.bt = Math.min(btCur.bt + mapDt * speed, tgt + .25); if (Math.abs(btCur.bt - tgt) > .5) btCur.bt = tgt;
+    const t = Math.max(0, btCur.bt) * pl.kk;
+    const c = new P.Canvas(MW * 16, MH * 16);
+    const labels = BT.draw(c, pl, t, btHelp);
+    const c2 = presentLow(c, mapLow, cv, mapK);
+    labels.forEach((l) => drawLabel(c2, l.s, l.x, l.y, mapK, l.c));
+    pl.strikes.forEach((s, j) => { if (!s.miss && t >= s.t && !s._p) { s._p = true; if (t - s.t < .3) { sfx(s.final ? 'powerup' : s.enemyAtk ? 'hurt' : 'hit', s.final ? .35 : .22); } } });
+    return pl;
+  }
+  window.__bt = () => ({ btCur, battleOff });
+
   function mapCanvas() {
     if (!ui.mapCv) { ui.mapCv = document.createElement('canvas'); ui.mapCv.id = 'mapc'; mapLow = mkLow(MW * 16, MH * 16); }
     return ui.mapCv;
@@ -542,6 +581,7 @@ MIT License. Copyright (c) 2026 sigco3111.
     const slot = el('div'); slot.id = 'mapslot'; slot.style.lineHeight = '0'; p.appendChild(slot);
     p.appendChild(el('div', 'card', `<div class="t"><span class="badge rk">${RANKS[e.quest.rank]}</span><b>${esc(e.quest.title)}</b></div><div class="s">${REGIONS[e.quest.region].name} · ${esc(S.partyMembers(G, e.ids).map((m) => m.name).join(', '))}</div>`));
     G.exps.length > 1 && G.exps.forEach((x) => { const b = el('button', 'sm' + (x.id === e.id ? ' pri' : ''), esc(x.quest.title)); b.dataset.act = 'watch'; b.dataset.id = x.id; b.style.margin = '0 4px 4px 0'; p.appendChild(b); });
+    { const row = el('div', 'row'); row.style.margin = '6px 0'; const b1 = el('button', 'sm', battleOff ? '전투 연출 켜기' : '전투 연출 끄기'); b1.dataset.act = 'btoggle'; const b2 = el('button', 'sm', '이번 교전 건너뛰기'); b2.dataset.act = 'bskip'; row.appendChild(b1); row.appendChild(b2); row.appendChild(el('span', 's', ' 속도는 위쪽 x1/x2/x4')); p.appendChild(row); }
     p.appendChild(el('h2', '', '보고'));
     e.out.events.filter((v) => e.start + v.at <= G.t).forEach((v) => p.appendChild(el('div', 'logl ' + ({ great: 'good', fail: 'bad', poor: 'warn', surprise: 'warn' }[v.kind] || ''), `${v.phase ? '[' + v.phase + '] ' : ''}${esc(v.text)}${v.dmg && v.dmg.length ? ' <i>' + v.dmg.map(([id, d]) => (S.mercById(G, id) || { name: '?' }).name + ' -' + d).join(', ') + '</i>' : ''}`)));
   }
@@ -551,12 +591,13 @@ MIT License. Copyright (c) 2026 sigco3111.
     const f = fitK(Math.min(768, document.documentElement.clientWidth), MW * 16);
     if (f.k !== mapK) { mapK = f.k; cv.width = f.dev; cv.height = Math.round(f.dev * MH / MW); cv._ctx = null; cv.style.width = f.css + 'px'; cv.style.height = (cv.height / DPR()) + 'px'; }
     const mc = mapFor(e); const fr = mc.frames[Math.floor(mapT * 2) % 2];
+    const bw = battleWindow(e); ui.inBattle = bw ? e.id : null; if (bw) { drawBattle(e, cv, bw, mc); return; } btCur = null;
     const pr = Math.min(1, Math.max(0, (G.t - e.start) / Math.max(1, e.end - e.start))); const pos = pr * (mc.path.length - 1); const i0 = Math.floor(pos), fq = pos - i0;
     const a = mc.path[i0], b = mc.path[Math.min(mc.path.length - 1, i0 + 1)];
     const c = new P.Canvas(MW * 16, MH * 16); c.px.set(fr.px);
     const ms = S.partyMembers(G, e.ids); const x0 = (a[0] + (b[0] - a[0]) * fq) * 16 + 8, y0 = (a[1] + (b[1] - a[1]) * fq) * 16 + 14;
     const evNow = e.out.events.some((v) => v.kind !== 'depart' && v.kind !== 'return' && Math.abs(e.start + v.at - G.t) < 14);
-    ms.forEach((m, k) => { const mo = mobj(m); const anim = evNow ? 'attack' : 'walk'; const n = P.animFrames(mo, anim) || 1; const sp = sprite(mo, m.id, anim, Math.floor(mapT * 7) % n, S.expressionOf(m, G)); stamp(c, sp, x0 - 16 - (k % 2) * 12 + (k > 1 ? 6 : 0), y0 - 28 - Math.floor(k / 2) * 10 + (k % 2) * 4); });
+    ms.forEach((m, k) => { const mo = mobj(m); const rv = e.out.events.find((v) => v.kind === 'return'); const atEnd = rv && G.t >= e.start + rv.at - 40; const anim = atEnd ? (e.out.result === 'fail' ? 'hit' : e.out.result === 'partial' ? 'idle' : 'victory') : evNow ? 'attack' : 'walk'; const n = P.animFrames(mo, anim) || 1; const sp = sprite(mo, m.id, anim, Math.floor(mapT * 7) % n, S.expressionOf(m, G)); stamp(c, sp, x0 - 16 - (k % 2) * 12 + (k > 1 ? 6 : 0), y0 - 28 - Math.floor(k / 2) * 10 + (k % 2) * 4); });
     const c2 = presentLow(c, mapLow, cv, mapK); const ex = mc.path[mc.path.length - 1]; drawLabel(c2, '목적지', Math.min(MW * 16 - 26, Math.max(26, ex[0] * 16 + 8)), Math.max(8, ex[1] * 16 - 6), mapK);
   }
 
@@ -584,6 +625,8 @@ MIT License. Copyright (c) 2026 sigco3111.
       case 'craft': { const r = S.craft(G, d.id); if (!r.ok) toast(r.err, 'warn'); else { sfx('powerup', .4); toast('보물을 만들었다', 'good'); save(); } refresh(); break; }
       case 'cclass': { const r = S.changeClass(G, ui.sel.id, d.job); if (!r.ok) toast(r.err, 'warn'); else { sfx('powerup', .5); toast('전직했다', 'good'); mcache.clear(); save(); } ui.redraw($('#modal .sheet > div:last-child')); break; }
       case 'focus': G.settings.rules.focus = d.v; refresh(); break;
+      case 'btoggle': battleOff = !battleOff; savePref(); refresh(); break;
+      case 'bskip': if (btCur) btSkip.add(btCur.key); break;
       case 'rtog': G.settings.rules[d.v] = !G.settings.rules[d.v]; refresh(); break;
       case 'torules': tab = 'set'; closeModal(); buildTabs(); refresh(); break;
       case 'stance': ui.sel.stance = ui.sel.stance === 'stay' ? '' : 'stay'; ui.redraw($('#modal .sheet > div:last-child')); break;
