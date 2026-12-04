@@ -306,6 +306,18 @@
     const mode = G.settings.mode;
     p.appendChild(el('div', 'card', `<div class="spread"><span>위임 방식: <b style="color:var(--acc2)">${{ manual: '직접', semi: '반자동', full: '완전 위임' }[mode]}</b></span><button class="sm" data-act="tab" data-v="set">바꾸기</button></div>
       <div class="s">${mode === 'full' ? '길드가 알아서 의뢰를 고르고 용병과 시설을 돌본다. 보고서만 읽으면 된다.' : mode === 'semi' ? '파견은 직접, 휴식과 훈련은 길드가 맡는다.' : '모든 것을 직접 정한다.'}</div>`));
+    if (G.pending && G.pending.length) {
+      p.appendChild(el('h2', '', '길드장의 결정 (' + G.pending.length + ')'));
+      G.pending.forEach((pd) => {
+        const c = el('div', 'card decide', `<div class="t"><span class="badge rk">!</span><b>${esc(pd.title)}</b></div><div class="s" style="color:var(--fg);margin:4px 0">${esc(pd.text)}</div>`);
+        const row = el('div', 'row'); row.style.flexWrap = 'wrap';
+        pd.choices.forEach((ch, i) => { const b = el('button', 'g', esc(ch.t)); b.dataset.act = 'decide'; b.dataset.pid = pd.pid; b.dataset.i = i; row.appendChild(b); });
+        c.appendChild(row);
+        const lim = G.settings.mode === 'full' ? 600 : G.settings.mode === 'semi' ? 1440 : 2880, left = Math.max(0, Math.round((pd.t + lim - G.t) / 60));
+        c.appendChild(el('div', 's', `정하지 않으면 ${left}시간 뒤 위임 성향(${{ safe: '신중', bold: '모험', kind: '인정' }[G.settings.rules.style || 'safe']})대로 처리된다.`));
+        p.appendChild(c);
+      });
+    }
     p.appendChild(el('h2', '', '진행 중 (' + G.exps.length + ')'));
     if (!G.exps.length) p.appendChild(el('div', 'card s', '출정 중인 파티가 없다.'));
     G.exps.forEach((e) => {
@@ -377,7 +389,10 @@
     const ru = st.rules;
     p.appendChild(el('h2', '', '위임 규칙'));
     p.appendChild(el('div', 's', '완전 위임일 때 길드장이 따르는 기준. 자리를 비운 사이에도 이대로 움직인다.'));
-    const fseg = el('div', 'seg'); [['bal', '균형'], ['gold', '금 우선'], ['rep', '평판 우선'], ['mats', '재료 우선']].forEach(([k, n]) => { const b = el('button', ru.focus === k ? 'on' : '', n); b.dataset.act = 'focus'; b.dataset.v = k; fseg.appendChild(b); });
+    p.appendChild(el('div', 's', '결정 성향: 사건이 터졌을 때 길드장이 대신 고르는 방식'));
+    const sseg = el('div', 'seg'); [['safe', '신중'], ['bold', '모험'], ['kind', '인정']].forEach(([k, n]) => { const b = el('button', (ru.style || 'safe') === k ? 'on' : '', n); b.dataset.act = 'rstyle'; b.dataset.v = k; sseg.appendChild(b); });
+    p.appendChild(sseg);
+    const fseg = el('div', 'seg'); fseg.style.marginTop = '6px'; [['bal', '균형'], ['gold', '금 우선'], ['rep', '평판 우선'], ['mats', '재료 우선']].forEach(([k, n]) => { const b = el('button', ru.focus === k ? 'on' : '', n); b.dataset.act = 'focus'; b.dataset.v = k; fseg.appendChild(b); });
     p.appendChild(fseg);
     const rslider = (key, label, min, max, step, fmt) => { const w = el('div'); w.innerHTML = `<label class="set">${label}: <b id="rv-${key}" style="color:var(--acc2)">${fmt(ru[key])}</b></label><input type="range" data-rule="${key}" min="${min}" max="${max}" step="${step}" value="${ru[key]}">`; p.appendChild(w); };
     rslider('maxRank', '보내는 의뢰 최고 등급', 0, 5, 1, (v) => RANKS[v] + '등급까지');
@@ -394,7 +409,7 @@
     const br = el('button', 'g', '백업 복원'); br.dataset.act = 'restore'; r2.appendChild(br); p.appendChild(r2);
     p.appendChild(el('h2', '', '정보'));
     const cb = el('button', 'g', '크레딧'); cb.dataset.act = 'credits'; cb.style.width = '100%'; p.appendChild(cb);
-    p.appendChild(el('div', 'card s', '게임 시간은 이 화면을 열어둔 동안만 흐른다. 끄면 멈춘다. 자동 저장은 8초마다.<br>통계: 성공 ' + G.stats.wins + ' · 실패 ' + G.stats.fails + ' · 중상 ' + G.stats.injuries + ' · 은퇴 ' + G.stats.retired));
+    p.appendChild(el('div', 'card s', '화면을 열어둔 동안 시간이 흐른다. 완전 위임이면 자리를 비운 사이(최대 20분)도 따라잡아 돌아오면 요약을 보여준다. 자동 저장은 8초마다.<br>통계: 성공 ' + G.stats.wins + ' · 실패 ' + G.stats.fails + ' · 중상 ' + G.stats.injuries + ' · 은퇴 ' + G.stats.retired));
   }
 
   // ---------- 모달 ----------
@@ -455,6 +470,7 @@
         if (!have) { const b = el('button', 'sm', D.NODE_COST[i] + '점'); b.dataset.act = 'skill'; b.dataset.id = i; if (m2.sp < D.NODE_COST[i] || (req != null && !m2.skills.includes(req))) b.disabled = true; row.appendChild(b); }
         body.appendChild(row);
       });
+      if (m2.tale) body.appendChild(el('div', 'card s', `<b style="color:var(--acc2)">사연: ${esc(m2.tale.name)}</b> · ${m2.tale.done ? '끝맺음' : m2.tale.step + '장'}`));
       const gc = S.gearCost(m2); const row = el('div', 'row'); row.style.marginTop = '10px';
       const bg = el('button', 'g', `장비 강화 ${gc.gold}금${gc.mats ? '+재료' + gc.mats : ''}`); bg.dataset.act = 'gear'; if (m2.gear >= G.fac.smithy || G.gold < gc.gold || G.mats < gc.mats) bg.disabled = true;
       const bt = el('button', 'g' + (m2.training ? ' pri' : ''), m2.training ? '훈련 중 (해제)' : '훈련'); bt.dataset.act = 'train'; if (m2.status !== 'idle' && !m2.training) bt.disabled = true;
@@ -540,6 +556,8 @@ MIT License. Copyright (c) 2026 sigco3111.
       case 'retire': if (confirm(ui.sel.name + '을(를) 은퇴시킬까? 특성은 다음 세대에 이어진다.')) { S.retire(G, ui.sel.id, '은퇴'); closeModal(); } break;
       case 'close': closeModal(); break;
       case 'mode': G.settings.mode = d.v; refresh(); break;
+      case 'decide': { const r = S.decide(G, +d.pid, +d.i, false); if (r.ok) { sfx('select', .4); save(); } refresh(); break; }
+      case 'rstyle': G.settings.rules.style = d.v; refresh(); break;
       case 'focus': G.settings.rules.focus = d.v; refresh(); break;
       case 'rtog': G.settings.rules[d.v] = !G.settings.rules[d.v]; refresh(); break;
       case 'torules': tab = 'set'; closeModal(); buildTabs(); refresh(); break;
@@ -589,6 +607,7 @@ MIT License. Copyright (c) 2026 sigco3111.
       const cells = [['금', sgn(r.gold)], ['평판', sgn(r.rep)], ['재료', sgn(r.mats)], ['성공', r.wins + '건'], ['실패', r.fails + '건'], ['부상', r.injuries + '명'], ['레벨 합계', sgn(r.levels)], ['출정', r.dispatched + '회']];
       const grid = el('div', 'agrid'); cells.forEach(([k, v]) => grid.appendChild(el('div', 'acell', `<span>${k}</span><b>${v}</b>`))); b.appendChild(grid);
       const lines = [];
+      if (r.decided) lines.push(`길드장이 대신 결정한 일 ${r.decided}건`);
       if (r.great) lines.push(`대성공 ${r.great}건`);
       if (r.tier != null) lines.push(`길드 등급이 올랐다: ${esc((TIERS[r.tier] && TIERS[r.tier].name) || r.tier + '등급')}`);
       if (r.joined.length) lines.push(`새 식구: ${r.joined.map(esc).join(', ')}`);

@@ -5,6 +5,7 @@
   const { JOBS, JOB_IDS, TRAITS, TRAIT_IDS, TREE, NODE_REQ, NODE_COST, TYPES, TYPE_IDS, REGIONS, REGION_IDS,
     RANK_POWER, RANK_DUR, RANK_GOLD, RANK_REP, TIERS, FACILITIES, FAC_IDS, ACHIEVEMENTS, NAMES_A, NAMES_B, EPITHETS } = D;
 
+  const EV = (typeof module !== 'undefined' && module.exports ? require('./events.js') : root.GMEvents).EVENTS;
   const DAY = 1440, HOUR = 60;
   const POWER_K = 1.8;       // 의뢰 난이도 전체 배율
   const LEVEL_CAP = 30;
@@ -41,7 +42,7 @@
     const s = {
       v: SAVE_VER, seed, rngN: 1, t: 0, day: 0, gold: 240, mats: 6, rep: 0, peakRep: 0, tier: 0, nextId: 1,
       mercs: [], hall: [], board: [], cands: [], exps: [], intel: {}, legacy: [], log: [],
-      fac: {}, settings: { mode: 'full', risk: 45, budget: 400, restPct: 55, reserve: 60, rules: defaultRules() },
+      fac: {}, settings: { mode: 'full', risk: 45, budget: 400, restPct: 55, reserve: 60, rules: defaultRules() }, pending: [], queue: [], evHist: {}, nextEvt: 600,
       codex: { jobs: {}, enemies: {}, regions: {}, traits: {}, types: {} },
       stats: { wins: 0, fails: 0, great: 0, injuries: 0, retired: 0, cleanStreak: 0, delegDays: 0, inherited: 0, goldEarned: 0, spentToday: 0, dispatched: 0 },
       ach: {}, fxq: [], lastAutoAt: -999, wagesPaid: true, legacyScore: 0,
@@ -55,7 +56,7 @@
     return s;
   }
 
-  function defaultRules() { return { focus: 'bal', maxRank: 5, minGold: 0, hire: true, fac: true, gear: true, skill: true }; }
+  function defaultRules() { return { style: 'safe', focus: 'bal', maxRank: 5, minGold: 0, hire: true, fac: true, gear: true, skill: true }; }
 
   function rnd(s) { return rng((s.seed ^ Math.imul(s.rngN++, 0x9E3779B1)) >>> 0); }
 
@@ -272,6 +273,115 @@
     if (!s.bonds || !s.bonds.length) return 0; let b = 0; const ids = members.map(m => m.id);
     s.bonds.forEach(([a, c, k]) => { if (ids.includes(a) && ids.includes(c)) b += k === 'friend' ? .04 : -.05; });
     return Math.max(-.1, Math.min(.1, b));
+  }
+
+  // ---------- 사건 (events.js 의 데이터를 읽어 돌린다) ----------
+  function josaFix(name, pair) {
+    if (pair.indexOf('/') < 0) return name + pair;
+    const [w, v] = pair.split('/'), c = name.charCodeAt(name.length - 1);
+    const hasB = c >= 0xAC00 && c <= 0xD7A3 ? (c - 0xAC00) % 28 !== 0 : false;
+    const rieul = c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 === 8;
+    if (w === '와' || w === '이' || w === '은' || w === '을') return name + (hasB ? w === '와' ? '과' : w : v);
+    return name + (hasB ? w : v) + (rieul ? '' : '');
+  }
+  function fillText(t, a, b) {
+    return t.replace(/\{([ab])(?:\|([^}]+))?\}/g, (m, k, j) => { const n = (k === 'a' ? a : b); const nm = n ? n.name : ''; return j ? josaFix(nm, j) : nm; });
+  }
+  function evScale(s) { return 1 + s.tier * .7 + Math.min(s.day, 60) / 30; }
+  function whoList(w, a, b) { return w === 'all' ? [a, b].filter(Boolean) : w === 'b' ? [b].filter(Boolean) : [a].filter(Boolean); }
+  function applyFx(s, list, a, b) {
+    list.forEach(f => {
+      const op = f[0];
+      if (op === 'gold') { const g = Math.round(f[1] * evScale(s)); s.gold = Math.max(0, s.gold + g); if (g > 0) s.stats.goldEarned += g; }
+      else if (op === 'rep') { s.rep = Math.max(0, s.rep + f[1]); if (s.rep > s.peakRep) s.peakRep = s.rep; }
+      else if (op === 'mats') s.mats = clamp(s.mats + f[1], 0, matCap(s));
+      else if (op === 'xp') whoList(f[1], a, b).forEach(m => { m.xp += Math.round(f[2] * (1 + m.level * .15)); levelUp(s, m); });
+      else if (op === 'loy') whoList(f[1], a, b).forEach(m => { m.loyalty = clamp(m.loyalty + f[2], 0, 100); });
+      else if (op === 'hp') whoList(f[1], a, b).forEach(m => { const st = stats(m, s); m.hp = clamp(m.hp + st.hp * f[2], 0, st.hp); });
+      else if (op === 'expr') whoList(f[1], a, b).forEach(m => setExpr(m, f[2], s, DAY * .4));
+      else if (op === 'bond') {
+        if (!a || !b) return; s.bonds = s.bonds || [];
+        s.bonds = s.bonds.filter(x => !((x[0] === a.id && x[1] === b.id) || (x[0] === b.id && x[1] === a.id)));
+        if (f[1] !== 'clear') { s.bonds.push([a.id, b.id, f[1]]); fx(s, { kind: 'bond', ids: [a.id, b.id] }); }
+      }
+      else if (op === 'injure') whoList(f[1], a, b).forEach(m => { if (m.status === 'away') return; m.status = 'injured'; m.injuryCount++; s.stats.injuries++; m.injuredUntil = s.t + Math.round(DAY * .8); m.training = false; });
+      else if (op === 'trait') whoList(f[1], a, b).forEach(m => { if (TRAITS[f[2]]) m.traits = [f[2]].concat(m.traits.slice(1)); });
+      else if (op === 'leave') whoList(f[1], a, b).forEach(m => { if (m.status !== 'away') retire(s, m.id, '다른 길드로 떠났'); });
+      else if (op === 'chance') { const R = rnd(s); applyFx(s, R.chance(f[1]) ? f[2] : f[3], a, b); }
+    });
+  }
+  function evEligible(s, e, live) {
+    const r = e.req || {}; if (r.day && s.day < r.day) return false; if (r.tier && s.tier < r.tier) return false;
+    const h = s.evHist[e.id]; if (h != null && !e.tale && s.day - h < 14) return false; if (e.tale && h != null && s.day - h < 40) return false;
+    if (e.id.match(/[123]$/) && e.tale && !/1$/.test(e.id)) return false; // 2,3장은 이어지는 장으로만 나온다
+    if (e.who === 'pair' && live.length < 2) return false; if (e.who !== 'none' && !live.length) return false;
+    return true;
+  }
+  function pickActors(s, e, live, R) {
+    const r = e.req || {}; let pool = live;
+    if (r.job) pool = pool.filter(m => r.job.includes(m.job));
+    if (r.trait) pool = pool.filter(m => m.traits.some(t => r.trait.includes(t)));
+    if (e.tale) pool = pool.filter(m => !(m.tale && !m.tale.done));
+    if (e.who === 'none') return (r.job || r.trait) && !pool.length ? null : { a: null, b: null };
+    if (!pool.length) return null;
+    if (e.who === 'one') return { a: R.pick(pool), b: null };
+    if (r.bond) { const pr = (s.bonds || []).filter(x => x[2] === r.bond); const c = pr.map(x => [mercById(s, x[0]), mercById(s, x[1])]).filter(x => x[0] && x[1] && live.includes(x[0]) && live.includes(x[1])); if (!c.length) return null; const p = R.pick(c); return { a: p[0], b: p[1] }; }
+    if (pool.length < 1) return null;
+    const a = R.pick(pool), rest = live.filter(m => m !== a); if (!rest.length) return null; return { a, b: R.pick(rest) };
+  }
+  function openEvent(s, e, a, b) {
+    s.evHist[e.id] = s.day;
+    if (e.tale && a && e.id.match(/1$/)) a.tale = { name: e.tale, step: 1, done: false };
+    else if (e.tale && a && a.tale) { a.tale.step = (a.tale.step || 1) + 1; if (e.end) a.tale.done = true; }
+    if (e.chain && a) s.queue.push({ eid: e.chain.to, due: s.t + e.chain.days * DAY, a: a.id });
+    if (e.choices) {
+      s.pending.push({ pid: s.nextId++, eid: e.id, a: a ? a.id : 0, b: b ? b.id : 0, t: s.t, title: e.title || '사건', text: fillText(e.text, a, b), choices: e.choices.map(c => ({ t: fillText(c.t, a, b), tag: c.tag })), name: a ? a.name : '' });
+      pushLog(s, `결정이 필요하다: ${e.title || '사건'}`, 'warn');
+    } else {
+      applyFx(s, e.fx || [], a, b);
+      const tone = (e.fx || []).some(f => (f[0] === 'gold' && f[1] < 0) || (f[0] === 'loy' && f[2] < 0) || f[0] === 'injure') ? 'warn' : (e.tale ? 'good' : 'info');
+      pushLog(s, (e.tale ? '[사연] ' : '') + fillText(e.text, a, b), tone);
+    }
+  }
+  function decide(s, pid, idx, auto) {
+    const i = s.pending.findIndex(p => p.pid === pid); if (i < 0) return { ok: false };
+    const p = s.pending[i], e = EV.find(x => x.id === p.eid), c = e && e.choices[idx]; if (!c) return { ok: false };
+    s.pending.splice(i, 1);
+    const a = mercById(s, p.a), b = mercById(s, p.b);
+    applyFx(s, c.fx, a, b);
+    pushLog(s, `${auto ? '위임 판단' : '결정'}: ${p.title} → ${fillText(c.t, a, b)}. ${fillText(c.res || '', a || { name: p.name }, b)}`, auto ? 'info' : 'good');
+    if (auto) s.stats.autoDecided = (s.stats.autoDecided || 0) + 1;
+    return { ok: true };
+  }
+  function autoDecideIdx(s, p) {
+    const e = EV.find(x => x.id === p.eid); if (!e) return 0;
+    const style = s.settings.rules.style || 'safe', want = { safe: 'safe', bold: 'risk', kind: 'kind' }[style] || 'safe';
+    let i = e.choices.findIndex(c => c.tag === want);
+    if (i < 0) i = e.choices.findIndex(c => c.tag === 'safe'); return i < 0 ? 0 : i;
+  }
+  function eventStep(s) {
+    // 밀린 결정은 길드장이 정한 성향대로 기한이 지나면 처리된다
+    const limit = s.settings.mode === 'full' ? 10 * HOUR : s.settings.mode === 'semi' ? DAY : 2 * DAY;
+    s.pending.slice().forEach(p => { if (s.t - p.t >= limit) decide(s, p.pid, autoDecideIdx(s, p), true); });
+    s.pending = s.pending.filter(p => (!p.a || mercById(s, p.a)));
+    // 이어지는 장
+    for (let i = s.queue.length - 1; i >= 0; i--) {
+      const q = s.queue[i]; if (s.t < q.due) continue;
+      const a = mercById(s, q.a); if (!a) { s.queue.splice(i, 1); continue; }
+      if (a.status === 'away' || s.pending.length >= 2) continue;
+      s.queue.splice(i, 1); const e = EV.find(x => x.id === q.eid); if (e) openEvent(s, e, a, null);
+    }
+    if (s.t < s.nextEvt) return;
+    const R = rnd(s); s.nextEvt = s.t + 5 * HOUR + R.int(9 * HOUR);
+    const live = s.mercs.filter(m => m.status === 'idle' || m.status === 'resting');
+    const pool = EV.filter(e => evEligible(s, e, live) && !(e.choices && s.pending.length >= 2));
+    if (!pool.length) return;
+    // 새 이야기가 먼저, 그다음 아직 안 나온 사건 우선
+    const fresh = pool.filter(e => s.evHist[e.id] == null);
+    for (let tries = 0; tries < 8; tries++) {
+      const e = R.pick(fresh.length && R.chance(.75) ? fresh : pool), act = pickActors(s, e, live, R);
+      if (!act) continue; openEvent(s, e, act.a, act.b); return;
+    }
   }
   const EVENT_P = .5;
   function guildEvent(s) {
@@ -701,6 +811,7 @@
 
   function newDay(s) {
     s.stats.spentToday = 0;
+    try { eventStep(s); } catch (e) { /* 이벤트 오류가 게임을 멈추지 않게 */ }
     try { guildEvent(s); } catch (e) { /* 이벤트 오류가 게임을 멈추지 않게 */ }
     // 임금
     const wages = s.mercs.reduce((a, m) => a + wageOf(m), 0);
@@ -856,7 +967,7 @@
   // ---------- 자리를 비운 사이 ----------
   function awaySnapshot(s) {
     return { t: s.t, day: s.day, gold: s.gold, mats: s.mats, rep: s.rep, tier: s.tier, wins: s.stats.wins, fails: s.stats.fails, great: s.stats.great, injuries: s.stats.injuries,
-      retired: s.stats.retired, earned: s.stats.goldEarned, ids: s.mercs.map(m => m.id), lv: s.mercs.reduce((a, m) => a + m.level, 0), fac: Object.assign({}, s.fac), disp: s.stats.dispatched };
+      retired: s.stats.retired, decided: s.stats.autoDecided || 0, earned: s.stats.goldEarned, ids: s.mercs.map(m => m.id), lv: s.mercs.reduce((a, m) => a + m.level, 0), fac: Object.assign({}, s.fac), disp: s.stats.dispatched };
   }
   function catchUp(s, minutes) {
     const b = awaySnapshot(s), start = s.t;
@@ -869,7 +980,7 @@
     const facUp = Object.keys(a.fac).filter(k => a.fac[k] > b.fac[k]).map(k => ({ id: k, from: b.fac[k], to: a.fac[k] }));
     const notes = s.log.filter(l => l.t > start && l.kind !== 'info' && l.kind !== 'go').slice(-8).map(l => ({ t: l.t, msg: l.msg, kind: l.kind }));
     return { minutes, days: a.day - b.day, gold: Math.round(a.gold - b.gold), earned: Math.round(a.earned - b.earned), mats: a.mats - b.mats, rep: Math.round(a.rep - b.rep), tier: a.tier > b.tier ? a.tier : null,
-      wins: a.wins - b.wins, fails: a.fails - b.fails, great: a.great - b.great, injuries: a.injuries - b.injuries, retired: a.retired - b.retired, levels: a.lv - b.lv, dispatched: a.disp - b.disp, joined, left, facUp, notes };
+      wins: a.wins - b.wins, fails: a.fails - b.fails, great: a.great - b.great, injuries: a.injuries - b.injuries, retired: a.retired - b.retired, levels: a.lv - b.lv, decided: a.decided - b.decided, dispatched: a.disp - b.disp, joined, left, facUp, notes };
   }
   function serialize(s) {
     const c = JSON.parse(JSON.stringify(s, (k, v) => (k === 'fxq' ? undefined : v)));
@@ -880,13 +991,13 @@
     const o = JSON.parse(str);
     if (!o || o.v !== SAVE_VER) throw new Error('버전이 다른 저장 데이터');
     o.fxq = [];
-    o.legacyScore = o.legacyScore || 0;
+    o.legacyScore = o.legacyScore || 0; o.pending = o.pending || []; o.queue = o.queue || []; o.evHist = o.evHist || {}; o.nextEvt = o.nextEvt || 0;
     o.settings = o.settings || {}; o.settings.rules = Object.assign(defaultRules(), o.settings.rules || {});
     return o;
   }
 
   const api = { rng, hash, newGame, tick, stats, estimate, riskLabel, resolve, dispatch, hire, retire, upgradeFacility, learnSkill, upgradeGear, setTraining,
-    bestParty, idleMercs, mercById, expressionOf, xpNeed, wageOf, hireCost, gearCost, rosterCap, matCap, facCost, boardCap, candCap, skillBonus, serialize, load, tierOf, catchUp, defaultRules,
+    bestParty, idleMercs, mercById, expressionOf, xpNeed, wageOf, hireCost, gearCost, rosterCap, matCap, facCost, boardCap, candCap, skillBonus, serialize, load, tierOf, decide, EVENTS: EV, catchUp, defaultRules,
     refreshBoard, refreshCands, autopilot, canDispatch, riskTarget, expDuration, partyMembers, DAY, HOUR, LEVEL_CAP, checkAch, setExpr, pushLog };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMSim = api;
 })(typeof window !== 'undefined' ? window : globalThis);
