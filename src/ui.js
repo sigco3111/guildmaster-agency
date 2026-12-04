@@ -364,11 +364,23 @@
       if (max || G.gold < cost.gold || G.mats < cost.mats) b.disabled = true; b.style.marginTop = '6px'; c.appendChild(b); p.appendChild(c);
     });
     p.appendChild(el('div', 'card s', '완전 위임이면 길드가 필요한 시설을 알아서 올린다 (하루 예산 안에서).'));
+    const own = G.treas || {}, nOwn = S.TREASURES.filter((t) => own[t.id] != null).length;
+    p.appendChild(el('h2', '', `공방과 보물 도감 (${nOwn}/${S.TREASURES.length})`));
+    p.appendChild(el('div', 's', '공방에서 만든 보물과 의뢰에서 드물게 발견한 보물은 길드 전체에 영구 효과를 준다.'));
+    S.TREASURES.forEach((t) => {
+      const has = own[t.id] != null;
+      const c = el('div', 'card' + (has ? '' : ' dim'), has ? `<div class="spread"><div><b>${esc(t.name)}</b> <span class="badge">${t.how === 'craft' ? '제작' : '발견'}</span><div class="s" style="color:var(--acc2)">${esc(t.desc)}</div></div><span class="s">${own[t.id] + 1}일차</span></div>`
+        : t.how === 'craft' ? `<div class="spread"><div><b>${esc(t.name)}</b> <span class="badge">제작</span><div class="s">${esc(t.desc)}</div></div></div>` : `<div class="s"><b>???</b> <span class="badge">발견</span> 높은 등급 의뢰를 끝내면 아주 드물게 발견한다.</div>`);
+      if (!has && t.how === 'craft') { const b = el('button', 'sm pri', `만들기 ${t.gold}금 + 재료 ${t.mats}`); b.dataset.act = 'craft'; b.dataset.id = t.id; if (G.gold < t.gold || G.mats < t.mats) b.disabled = true; b.style.marginTop = '6px'; c.appendChild(b); }
+      p.appendChild(c);
+    });
   }
   function panelLog(p) {
     { const rk = S.guildRank(G), rows = [{ n: '우리 길드', r: G.rep, me: 1 }].concat((G.rivals || []).map((r) => ({ n: r.name, r: r.rep }))).sort((a, b) => b.r - a.r);
       const c = el('div', 'card'); c.innerHTML = `<div class="spread"><b>길드 순위: ${rk}위</b><span class="s">${S.SEASONS[S.seasonOf(G)]} · 계절 의뢰 보수 +40%</span></div>` + rows.map((x, i) => `<div class="s" style="color:${x.me ? 'var(--acc2)' : 'var(--dim)'}">${i + 1}. ${esc(x.n)} · 평판 ${Math.floor(x.r)}</div>`).join('') + '<div class="s" style="margin-top:4px">1위일 때 의뢰 보수 +5%. 평판이 비슷한 경쟁 길드는 게시판의 의뢰를 가로채 간다.</div>';
-      const rg = el('div', 's'); rg.style.marginTop = '4px'; rg.innerHTML = '지역 신뢰: ' + Object.keys(REGIONS).filter((k) => REGIONS[k].tier <= G.tier).map((k) => `${REGIONS[k].name} Lv${S.regLevel(G, k)}`).join(' · ') + ' (레벨당 보수 +4%)'; c.appendChild(rg); p.appendChild(c); }
+      if (G.exam) c.appendChild(el('div', 's', `<b style="color:var(--acc2)">승급 시험 중</b>: 의뢰판의 [승급 시험] 의뢰를 성공하면 ${D.TIERS[G.exam.to].name} 등급이 된다.`));
+      const rg = el('div', 's'); rg.style.marginTop = '4px'; rg.innerHTML = '지역 신뢰: ' + Object.keys(REGIONS).filter((k) => REGIONS[k].tier <= G.tier).map((k) => `${REGIONS[k].name} Lv${S.regLevel(G, k)}`).join(' · ') + ' (레벨당 보수 +4%)'; c.appendChild(rg); p.appendChild(c);
+      if (G.sg) { const sgc = el('div', 'card'); sgc.innerHTML = `<div class="spread"><b>${S.SEASONS[G.sg.se % 4]} 계절 목표</b><span class="s">모두 채우면 보물</span></div>` + G.sg.goals.map((x) => { const d = S.SGOALS.find((y) => y.k === x.k); const cur = Math.max(0, Math.min(x.n, Math.floor(d.cur(G) - x.base))); return `<div class="s" style="color:${x.done ? 'var(--acc2)' : 'var(--fg)'}">${x.done ? '■' : '□'} ${esc(d.name(x.n))} <i>${cur}/${x.n}</i></div>`; }).join(''); p.appendChild(sgc); } }
     p.appendChild(el('h2', '', '길드 일지'));
     G.log.slice(-60).reverse().forEach((l) => { const d = Math.floor(l.t / 1440) + 1, mi = Math.floor(l.t % 1440); p.appendChild(el('div', 'logl ' + l.kind, `<i>${d}일 ${String(Math.floor(mi / 60)).padStart(2, '0')}:${String(mi % 60).padStart(2, '0')}</i>${esc(l.msg)}`)); });
     p.appendChild(el('h2', '', `업적 ${Object.keys(G.ach).length}/${ACHIEVEMENTS.length}`));
@@ -403,6 +415,7 @@
     const tg = el('div', 'row'); tg.style.flexWrap = 'wrap'; tg.style.marginTop = '6px';
     [['hire', '용병 영입'], ['fac', '시설 증축'], ['gear', '장비 강화'], ['skill', '스킬 학습']].forEach(([k, n]) => { const b = el('button', 'g' + (ru[k] ? ' pri' : ''), n + (ru[k] ? ' 맡김' : ' 직접')); b.dataset.act = 'rtog'; b.dataset.v = k; tg.appendChild(b); });
     p.appendChild(tg);
+    [['craft', '공방 제작'], ['cc', '전직']].forEach(([k, n]) => { const b = el('button', 'g' + (ru[k] ? ' pri' : ''), n + (ru[k] ? ' 맡김' : ' 직접')); b.dataset.act = 'rtog'; b.dataset.v = k; tg.appendChild(b); });
     const stay = G.mercs.filter((m) => m.stance === 'stay');
     p.appendChild(el('div', 's', stay.length ? '대기 지정(자동 출정 제외): ' + stay.map((m) => esc(m.name)).join(', ') : '용병 상세에서 특정 용병을 자동 출정에서 뺄 수 있다.'));
     p.appendChild(el('h2', '', '게임'));
@@ -474,6 +487,13 @@
         body.appendChild(row);
       });
       if (m2.tale) body.appendChild(el('div', 'card s', `<b style="color:var(--acc2)">사연: ${esc(m2.tale.name)}</b> · ${m2.tale.done ? '끝맺음' : m2.tale.step + '장'}`));
+      const co = S.classOptions(G, m2);
+      if (co.length) {
+        body.appendChild(el('h2', '', '전직'));
+        const rw = el('div', 'row'); rw.style.flexWrap = 'wrap';
+        co.forEach((o) => { const b = el('button', 'g', `${JOBS[o.job].name} · Lv${o.lv}+ · ${o.gold}금 재료${o.mats}`); b.dataset.act = 'cclass'; b.dataset.job = o.job; if (!o.ok || G.gold < o.gold || G.mats < o.mats || m2.status === 'away') b.disabled = true; rw.appendChild(b); });
+        body.appendChild(rw); body.appendChild(el('div', 's', '전직하면 배운 스킬 점수는 돌려받고 처음부터 다시 배운다. 완전 위임이면 조건이 되는 즉시 알아서 한다.'));
+      }
       const gc = S.gearCost(m2); const row = el('div', 'row'); row.style.marginTop = '10px';
       const bg = el('button', 'g', `장비 강화 ${gc.gold}금${gc.mats ? '+재료' + gc.mats : ''}`); bg.dataset.act = 'gear'; if (m2.gear >= G.fac.smithy || G.gold < gc.gold || G.mats < gc.mats) bg.disabled = true;
       const bt = el('button', 'g' + (m2.training ? ' pri' : ''), m2.training ? '훈련 중 (해제)' : '훈련'); bt.dataset.act = 'train'; if (m2.status !== 'idle' && !m2.training) bt.disabled = true;
@@ -561,6 +581,8 @@ MIT License. Copyright (c) 2026 sigco3111.
       case 'mode': G.settings.mode = d.v; refresh(); break;
       case 'decide': { const r = S.decide(G, +d.pid, +d.i, false); if (r.ok) { sfx('select', .4); save(); } refresh(); break; }
       case 'rstyle': G.settings.rules.style = d.v; refresh(); break;
+      case 'craft': { const r = S.craft(G, d.id); if (!r.ok) toast(r.err, 'warn'); else { sfx('powerup', .4); toast('보물을 만들었다', 'good'); save(); } refresh(); break; }
+      case 'cclass': { const r = S.changeClass(G, ui.sel.id, d.job); if (!r.ok) toast(r.err, 'warn'); else { sfx('powerup', .5); toast('전직했다', 'good'); mcache.clear(); save(); } ui.redraw($('#modal .sheet > div:last-child')); break; }
       case 'focus': G.settings.rules.focus = d.v; refresh(); break;
       case 'rtog': G.settings.rules[d.v] = !G.settings.rules[d.v]; refresh(); break;
       case 'torules': tab = 'set'; closeModal(); buildTabs(); refresh(); break;

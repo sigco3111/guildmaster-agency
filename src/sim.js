@@ -42,7 +42,7 @@
     const s = {
       v: SAVE_VER, seed, rngN: 1, t: 0, day: 0, gold: 240, mats: 6, rep: 0, peakRep: 0, tier: 0, nextId: 1,
       mercs: [], hall: [], board: [], cands: [], exps: [], intel: {}, legacy: [], log: [],
-      fac: {}, settings: { mode: 'full', risk: 45, budget: 400, restPct: 55, reserve: 60, rules: defaultRules() }, pending: [], queue: [], evHist: {}, nextEvt: 600, regRep: {}, rivals: [],
+      fac: {}, settings: { mode: 'full', risk: 45, budget: 400, restPct: 55, reserve: 60, rules: defaultRules() }, pending: [], queue: [], evHist: {}, nextEvt: 600, regRep: {}, rivals: [], treas: {}, sg: null, exam: null,
       codex: { jobs: {}, enemies: {}, regions: {}, traits: {}, types: {} },
       stats: { wins: 0, fails: 0, great: 0, injuries: 0, retired: 0, cleanStreak: 0, delegDays: 0, inherited: 0, goldEarned: 0, spentToday: 0, dispatched: 0 },
       ach: {}, fxq: [], lastAutoAt: -999, wagesPaid: true, legacyScore: 0,
@@ -57,7 +57,7 @@
     return s;
   }
 
-  function defaultRules() { return { style: 'safe', focus: 'bal', maxRank: 5, minGold: 0, hire: true, fac: true, gear: true, skill: true }; }
+  function defaultRules() { return { craft: true, cc: true, style: 'safe', focus: 'bal', maxRank: 5, minGold: 0, hire: true, fac: true, gear: true, skill: true }; }
 
   function rnd(s) { return rng((s.seed ^ Math.imul(s.rngN++, 0x9E3779B1)) >>> 0); }
 
@@ -153,7 +153,7 @@
   const hireCost = (m) => 30 + 22 * m.level + (m.inherit ? 20 : 0);
   const gearCost = (m) => ({ gold: round(30 * Math.pow(m.gear + 1, 1.6)), mats: (m.gear + 1) * 3 });
   const rosterCap = (s) => 4 + 2 * s.fac.dorm;
-  const matCap = (s) => 40 + 40 * s.fac.store;
+  const matCap = (s) => 40 + 40 * s.fac.store + tre(s, 'cap');
   const facCost = (s, f) => ({ gold: round(FACILITIES[f].base * Math.pow(2, s.fac[f])), mats: FACILITIES[f].mats * (s.fac[f] + 1) });
   const tierOf = (rep) => { let t = 0; TIERS.forEach((x, i) => { if (rep >= x.rep) t = i; }); return t; };
 
@@ -238,7 +238,7 @@
     let easy = s.board.filter(q => q.rank <= safe).length, g2 = 0;
     while (easy < want && g2++ < 80) {
       const q = genQuest(s, R, safe); if (q.rank > safe || s.board.some(o => o.title === q.title)) continue;
-      if (s.board.length >= cap) { let hi = 0; s.board.forEach((o, i) => { if (o.rank > s.board[hi].rank) hi = i; }); s.board.splice(hi, 1); }
+      if (s.board.length >= cap) { let hi = -1; s.board.forEach((o, i) => { if (!o.exam && (hi < 0 || o.rank > s.board[hi].rank)) hi = i; }); if (hi >= 0) s.board.splice(hi, 1); }
       s.board.push(q); easy++;
     }
   }
@@ -286,7 +286,7 @@
       mul *= 1 + (traitSum(m, 'spdMod') || 0) * (w.spd || 0);
       sum += sc * mul;
     });
-    return sum * (1 + morale) * pen * (1 + bondBonus(s, members));
+    return sum * (1 + morale) * pen * (1 + bondBonus(s, members) + tre(s, 'pow'));
   }
   // 용병 사이의 인연: 친구는 같은 파티에서 +4%, 앙숙은 -5%
   function bondBonus(s, members) {
@@ -332,13 +332,86 @@
     });
   }
 
+
+  // ---------- 성장과 수집: 공방, 보물 도감, 전직, 승급 시험, 계절 목표 ----------
+  const TREASURES = [
+    { id: 'amulet', name: '수호 부적', how: 'craft', gold: 200, mats: 30, key: 'inj', val: .10, desc: '부상 회복 기간 -10%' },
+    { id: 'lens', name: '학자의 렌즈', how: 'craft', gold: 260, mats: 40, key: 'pow', val: .03, desc: '파티 전투력 +3%' },
+    { id: 'ledger', name: '금박 장부', how: 'craft', gold: 320, mats: 50, key: 'gold', val: .04, desc: '의뢰 보수 +4%' },
+    { id: 'whet', name: '명장의 숫돌', how: 'craft', gold: 400, mats: 60, key: 'xp', val: .05, desc: '경험치 +5%' },
+    { id: 'bell', name: '길드 종', how: 'craft', gold: 500, mats: 70, key: 'rep', val: .05, desc: '평판 획득 +5%' },
+    { id: 'chest', name: '대형 보관함', how: 'craft', gold: 600, mats: 40, key: 'cap', val: 40, desc: '재료 보관 +40' },
+    { id: 'crown', name: '낡은 왕관', how: 'found', key: 'rep', val: .05, desc: '평판 획득 +5%' },
+    { id: 'lamp', name: '꺼지지 않는 등불', how: 'found', key: 'pow', val: .02, desc: '파티 전투력 +2%' },
+    { id: 'fang', name: '용의 송곳니', how: 'found', key: 'gold', val: .03, desc: '의뢰 보수 +3%' },
+    { id: 'tome', name: '금서', how: 'found', key: 'xp', val: .04, desc: '경험치 +4%' },
+    { id: 'ring', name: '맹세의 반지', how: 'found', key: 'pow', val: .02, desc: '파티 전투력 +2%' },
+    { id: 'star', name: '별자리 지도', how: 'found', key: 'inj', val: .10, desc: '부상 회복 기간 -10%' },
+  ];
+  function tre(s, key) { let v = 0; const o = s.treas || {}; TREASURES.forEach(t => { if (o[t.id] && t.key === key) v += t.val; }); return v; }
+  function craft(s, id) {
+    const t = TREASURES.find(x => x.id === id); if (!t || t.how !== 'craft') return { ok: false, err: '만들 수 없다' };
+    s.treas = s.treas || {}; if (s.treas[id] != null) return { ok: false, err: '이미 만들었다' };
+    if (s.gold < t.gold || s.mats < t.mats) return { ok: false, err: '재료나 금이 모자란다' };
+    s.gold -= t.gold; s.mats -= t.mats; s.stats.spentToday += t.gold; s.treas[id] = s.day; s.stats.crafted = (s.stats.crafted || 0) + 1;
+    pushLog(s, `공방에서 「${t.name}」을(를) 만들었다. ${t.desc}`, 'up'); return { ok: true };
+  }
+  function findTreasure(s, why) {
+    s.treas = s.treas || {}; const left = TREASURES.filter(t => t.how === 'found' && s.treas[t.id] == null); if (!left.length) return false;
+    const t = left[rnd(s).int(left.length)]; s.treas[t.id] = s.day; pushLog(s, `${why} 「${t.name}」을(를) 얻었다. ${t.desc}`, 'up'); return true;
+  }
+  const CLASS_UP = { warrior: ['knight', 'monk'], archer: ['monk', 'bard'], mage: ['alchemist', 'bard'], cleric: ['alchemist', 'knight'], rogue: ['bard', 'monk'],
+    knight: ['samurai'], monk: ['samurai', 'gunner'], alchemist: ['summoner', 'necro'], bard: ['gunner', 'summoner'] };
+  function classOptions(s, m) {
+    const to = CLASS_UP[m.job] || []; const need = JOBS[m.job].tier === 1 ? 10 : 18;
+    return to.filter(j => s.tier >= JOBS[j].tier - 1).map(j => { const t = JOBS[j].tier; return { job: j, lv: need, gold: t === 2 ? 300 : 900, mats: t === 2 ? 20 : 60, ok: m.level >= need }; });
+  }
+  function changeClass(s, id, job) {
+    const m = mercById(s, id); if (!m || m.status === 'away') return { ok: false, err: '지금은 할 수 없다' };
+    const o = classOptions(s, m).find(x => x.job === job); if (!o) return { ok: false, err: '아직 전직할 수 없다' };
+    if (!o.ok) return { ok: false, err: 'Lv' + o.lv + ' 이상이어야 한다' };
+    if (s.gold < o.gold || s.mats < o.mats) return { ok: false, err: '금이나 재료가 모자란다' };
+    s.gold -= o.gold; s.mats -= o.mats; s.stats.spentToday += o.gold;
+    const from = JOBS[m.job].name; let back = 0; (m.skills || []).forEach(i => { back += NODE_COST[i] || 0; }); m.sp += back; m.skills = [];
+    m.job = job; m.cc = (m.cc || 0) + 1; m.training = false; const st = stats(m, s); m.hp = st.hp; setExpr(m, 'dominant', s, DAY * .6);
+    pushLog(s, `${m.name}이(가) ${from}에서 ${JOBS[job].name}(으)로 전직했다. 스킬 점수 ${back}점이 돌아왔다.`, 'up'); fx(s, { kind: 'bond', ids: [m.id] }); return { ok: true };
+  }
+  function pickExamQuest(s) {
+    const R = rnd(s), rank = Math.min(5, Math.max(1, s.tier));
+    for (let i = 0; i < 60; i++) { const q = genQuest(s, R, rank); if (q.rank === rank && q.type === 'hunt') { q.exam = true; q.exped = false; q.season = undefined; q.title = '[승급 시험] ' + q.title.replace(/^\[[^\]]+\] /, ''); q.gold = Math.round(q.gold * 2.5); q.rep = Math.round(q.rep * 2); q.expire = s.day + 6; q.min = 3; return q; } }
+    return null;
+  }
+  function examStep(s) {
+    const want = tierOf(s.peakRep);
+    if (want > s.tier && !s.exam) { s.exam = { to: s.tier + 1 }; pushLog(s, `평판이 ${TIERS[s.exam.to].name} 등급에 닿았다. 승급 시험 의뢰가 붙었다.`, 'up'); }
+    if (s.exam && !s.board.some(q => q.exam)) { const q = pickExamQuest(s); if (q) { if (s.board.length >= boardCap(s)) { const hi = s.board.findIndex(x => !x.exam); if (hi >= 0) s.board.splice(hi, 1); } s.board.push(q); } }
+  }
+  const SGOALS = [
+    { k: 'wins', name: (n) => `의뢰 ${n}건 성공`, n: (t) => 18 + t * 8, cur: (s) => s.stats.wins },
+    { k: 'great', name: (n) => `대성공 ${n}건`, n: (t) => 4 + t * 2, cur: (s) => s.stats.great },
+    { k: 'earned', name: (n) => `금 ${n} 벌기`, n: (t) => 1200 + t * 900, cur: (s) => s.stats.goldEarned },
+    { k: 'rep', name: (n) => `평판 +${n}`, n: (t) => 50 + t * 40, cur: (s) => s.peakRep },
+    { k: 'crafted', name: (n) => `공방 제작 ${n}건`, n: (t) => 1 + (t > 2 ? 1 : 0), cur: (s) => s.stats.crafted || 0 },
+  ];
+  function seasonStep(s) {
+    const se = Math.floor(s.day / 15), g = s.sg;
+    if (g && g.se === se) {
+      g.goals.forEach(x => { const d = SGOALS.find(y => y.k === x.k); if (!x.done && d.cur(s) - x.base >= x.n) { x.done = true; const gold = 120 + s.tier * 90; s.gold += gold; s.stats.goldEarned += gold; pushLog(s, `계절 목표 달성: ${d.name(x.n)}. 금 +${gold}`, 'up'); } });
+      if (!g.all && g.goals.every(x => x.done)) { g.all = true; if (!findTreasure(s, '계절 목표를 모두 채웠다.')) { s.rep += 20; pushLog(s, '계절 목표를 모두 채웠다. 평판 +20', 'up'); } }
+      return;
+    }
+    if (g) { const d = g.goals.filter(x => x.done).length; pushLog(s, `${SEASONS[g.se % 4]} 계절이 끝났다. 목표 ${d}/${g.goals.length} 달성.`, 'sys'); }
+    const R = rnd(s), pool = SGOALS.slice(), goals = [];
+    while (goals.length < 3) { const d = pool.splice(R.int(pool.length), 1)[0]; goals.push({ k: d.k, n: d.n(s.tier), base: d.cur(s), done: false }); }
+    s.sg = { se, goals, all: false }; if (s.day > 0) pushLog(s, `${SEASONS[se % 4]} 계절이 시작됐다. 새 계절 목표가 걸렸다.`, 'sys');
+  }
   function rivalStep(s) {
     initRivals(s); const R = rnd(s);
     s.rivals.forEach(r => {
       const target = s.rep * r.k + 8 + s.day * .6;
       r.rep = Math.max(0, Math.round(r.rep + (target - r.rep) * .18 + R.int(3)));
       if (s.board.length > 4 && r.rep > s.rep * .8 && R.chance(.22)) {
-        const idx = s.board.findIndex(q => !q.exped && q.rank >= 1);
+        const idx = s.board.findIndex(q => !q.exped && !q.exam && q.rank >= 1);
         if (idx >= 0) { const q = s.board.splice(idx, 1)[0]; pushLog(s, `${josaFix(r.name, '이/가')} 「${q.title}」 의뢰를 가로챘다.`, 'warn'); }
       }
     });
@@ -590,18 +663,18 @@
     const mulBy = { great: 1.3, success: 1, partial: .5, fail: 0 }[result];
     const gmul = 1 + members.reduce((a, m) => a + (traitSum(m, 'gold') + skillBonus(m).gold), 0) / members.length + Math.min(.2, Math.floor(s.legacyScore / 10) * .01 || 0) + bonus.goldMul;
     const mmul = 1 + members.reduce((a, m) => a + traitSum(m, 'mats') + skillBonus(m).mats + (m.job === 'alchemist' ? .2 : 0), 0) / members.length;
-    const gmulR = gmul + .04 * regLevel(s, q.region) + (guildRank(s) === 1 ? .05 : 0);
+    const gmulR = gmul + .04 * regLevel(s, q.region) + (guildRank(s) === 1 ? .05 : 0) + tre(s, 'gold');
     const rewards = {
       gold: round(q.gold * 1.5 * mulBy * gmulR),
       mats: round((q.mats + bonus.mats) * (result === 'fail' ? 0 : Math.max(.5, mulBy)) * mmul),
-      rep: result === 'fail' ? -Math.max(1, round(q.rep * .5)) : round(q.rep * (result === 'partial' ? .4 : result === 'great' ? 1.25 : 1)),
+      rep: result === 'fail' ? -Math.max(1, round(q.rep * .5)) : round(q.rep * (result === 'partial' ? .4 : result === 'great' ? 1.25 : 1) * (1 + tre(s, 'rep'))),
       intel: q.type === 'scout' && result !== 'fail' ? (result === 'partial' ? 1 : 2) : 0,
       recruit: q.type === 'rescue' && (result === 'success' || result === 'great') && R.chance(.55),
     };
     // 경험치: 파티가 클수록 1인당 몫이 줄어든다
     const xpBase = (12 + q.rank * 14) * ({ great: 1.3, success: 1, partial: .6, fail: .3 }[result]);
     const share = xpBase / (.6 + .2 * members.length);
-    const xp = {}; members.forEach(m => { xp[m.id] = round(share * (1 + traitSum(m, 'xp') + skillBonus(m).xp)); });
+    const xp = {}; members.forEach(m => { xp[m.id] = round(share * (1 + traitSum(m, 'xp') + skillBonus(m).xp + tre(s, 'xp'))); });
     const endText = ({ great: '완벽한 성공. 보고서가 자랑스럽게 쓰였다.', success: '의뢰를 완수했다.', partial: '절반의 성과로 돌아왔다.', fail: '의뢰에 실패하고 돌아왔다.' })[result];
     events.push({ at: dur, kind: 'return', text: endText, fx: result === 'fail' ? null : 'confetti' });
     const injured = Object.keys(down).map(Number);
@@ -670,7 +743,7 @@
       if (o.down.includes(m.id)) {
         m.status = 'injured'; m.injuryCount++; s.stats.injuries++;
         m.hp = Math.max(1, round(st.hp * .05));
-        m.injuredUntil = s.t + round(DAY * 1.1 * (1 - .15 * s.fac.clinic));
+        m.injuredUntil = s.t + round(DAY * 1.1 * (1 - .15 * s.fac.clinic) * (1 - tre(s, 'inj')));
         setExpr(m, 'fear', s, DAY);
         pushLog(s, `${m.name}이(가) 중상을 입고 쓰러졌다.`, 'bad');
         fx(s, { kind: 'hurt', id: m.id });
@@ -684,7 +757,7 @@
     s.stats.goldEarned += o.rewards.gold;
     { s.regRep = s.regRep || {}; const before = regLevel(s, q.region); s.regRep[q.region] = Math.max(0, (s.regRep[q.region] || 0) + (o.result === 'fail' ? -1 : o.result === 'great' ? 2 : o.result === 'partial' ? 0 : 1)); const after = regLevel(s, q.region); if (after > before) pushLog(s, `${REGIONS[q.region].name} 사람들이 길드를 믿기 시작했다. 신뢰 Lv${after}: 보수 +${after * 4}%`, 'up'); else if (after < before) pushLog(s, `${REGIONS[q.region].name}에서 길드의 평이 나빠졌다.`, 'warn'); }
     s.mats = Math.min(matCap(s), s.mats + o.rewards.mats);
-    if (s.mats >= matCap(s)) warn(s, '창고가 가득 찼다. 재료가 버려진다.');
+    if (s.mats >= matCap(s) && s.lastFullDay !== s.day) { s.lastFullDay = s.day; warn(s, '창고가 가득 찼다. 재료가 버려진다.'); }
     s.rep = Math.max(0, s.rep + o.rewards.rep);
     s.peakRep = Math.max(s.peakRep, s.rep);
     if (o.rewards.intel) s.intel[q.region] = (s.intel[q.region] || 0) + o.rewards.intel;
@@ -705,7 +778,11 @@
     const tag = { great: '대성공', success: '성공', partial: '부분 성공', fail: '실패' }[o.result];
     pushLog(s, `「${q.title}」 ${tag}. 금 ${o.rewards.gold >= 0 ? '+' : ''}${o.rewards.gold}, 평판 ${o.rewards.rep >= 0 ? '+' : ''}${o.rewards.rep}${o.rewards.mats ? ', 재료 +' + o.rewards.mats : ''}`, ok ? 'good' : (o.result === 'fail' ? 'bad' : 'info'));
     fx(s, { kind: o.result === 'fail' ? 'fail' : 'done', result: o.result, rewards: o.rewards, ids: e.ids.slice() });
-    s.tier = Math.max(s.tier, tierOf(s.peakRep));
+    if (q.exam && s.exam) {
+      if (o.result === 'success' || o.result === 'great') { s.tier = s.exam.to; s.exam = null; pushLog(s, `승급 시험에 합격했다. 길드 등급: ${TIERS[s.tier].name}`, 'up'); fx(s, { kind: 'done', result: 'great', rewards: o.rewards, ids: e.ids.slice() }); if (!s.treas || s.treas.crown == null) findTreasure(s, '승급 기념으로'); }
+      else pushLog(s, '승급 시험에 떨어졌다. 곧 다시 시험 의뢰가 붙는다.', 'warn');
+    } else if (!s.exam && !q.exam && s.tier < tierOf(s.peakRep) - 5) s.tier = tierOf(s.peakRep);
+    if (q.rank >= 3 && (o.result === 'great' || o.result === 'success') && rnd(s).chance(o.result === 'great' ? .07 : .025)) findTreasure(s, '의뢰 끝에');
     s.exps = s.exps.filter(x => x.id !== e.id);
     checkAch(s);
   }
@@ -861,7 +938,7 @@
     s.stats.spentToday = 0;
     try { eventStep(s); } catch (e) { /* 이벤트 오류가 게임을 멈추지 않게 */ }
     try { guildEvent(s); } catch (e) { /* 이벤트 오류가 게임을 멈추지 않게 */ }
-    try { rivalStep(s); wageAsk(s); } catch (e) { console.error(e); }
+    try { rivalStep(s); wageAsk(s); examStep(s); seasonStep(s); } catch (e) { console.error(e); }
     // 임금
     const wages = s.mercs.reduce((a, m) => a + wageOf(m), 0);
     if (s.gold >= wages) { s.gold -= wages; s.wagesPaid = true; if (wages) pushLog(s, `임금 ${wages}금을 지급했다.`, 'info'); }
@@ -948,7 +1025,7 @@
         if (q.rank > rules.maxRank || q.gold < rules.minGold) return;
         const bp = bestParty(s, q, idle, target);
         if (!bp || !bp.meets) return;
-        const val = questValue(q, rules.focus) * (q.exped ? 2.4 : 1) * (1 + (q.rank + 1) * .06);
+        const val = questValue(q, rules.focus) * (q.exped ? 2.4 : q.exam ? 4 : 1) * (1 + (q.rank + 1) * .06);
         if (!pick || val > pick.val) pick = { q, bp, val };
       });
       if (!pick) break;
@@ -980,6 +1057,10 @@
       const c = gearCost(m);
       if (s.gold - c.gold >= reserve && budgetLeft() >= c.gold && s.mats >= c.mats) { upgradeGear(s, m.id); break; }
     }
+    // 공방: 쌓인 재료와 금으로 보물을 만든다
+    if (rules.craft) { const t = TREASURES.filter(x => x.how === 'craft' && (s.treas || {})[x.id] == null).sort((a, b) => a.gold - b.gold)[0]; if (t && s.gold - t.gold >= reserve && budgetLeft() >= t.gold && s.mats >= t.mats) craft(s, t.id); }
+    // 전직: 조건을 채운 용병은 길드가 알아서 올려준다
+    if (rules.cc) { for (const m of s.mercs) { if (m.status === 'away') continue; const o = classOptions(s, m).filter(x => x.ok && s.gold - x.gold >= reserve && budgetLeft() >= x.gold && s.mats >= x.mats)[0]; if (o) { changeClass(s, m.id, o.job); break; } } }
     // 스킬: 자동 학습
     if (rules.skill) s.mercs.forEach(m => {
       for (let i = 0; i < 6 && m.sp > 0; i++) learnSkill(s, m.id, i);
@@ -1040,13 +1121,13 @@
     const o = JSON.parse(str);
     if (!o || o.v !== SAVE_VER) throw new Error('버전이 다른 저장 데이터');
     o.fxq = [];
-    o.legacyScore = o.legacyScore || 0; o.regRep = o.regRep || {}; o.rivals = o.rivals || []; if (!o.rivals.length) initRivals(o); o.pending = o.pending || []; o.queue = o.queue || []; o.evHist = o.evHist || {}; o.nextEvt = o.nextEvt || 0;
+    o.legacyScore = o.legacyScore || 0; o.regRep = o.regRep || {}; o.treas = o.treas || {}; o.rivals = o.rivals || []; if (!o.rivals.length) initRivals(o); o.pending = o.pending || []; o.queue = o.queue || []; o.evHist = o.evHist || {}; o.nextEvt = o.nextEvt || 0;
     o.settings = o.settings || {}; o.settings.rules = Object.assign(defaultRules(), o.settings.rules || {});
     return o;
   }
 
   const api = { rng, hash, newGame, tick, stats, estimate, riskLabel, resolve, dispatch, hire, retire, upgradeFacility, learnSkill, upgradeGear, setTraining,
-    bestParty, idleMercs, mercById, expressionOf, xpNeed, wageOf, hireCost, gearCost, rosterCap, matCap, facCost, boardCap, candCap, skillBonus, serialize, load, tierOf, decide, seasonOf, SEASONS, regLevel, guildRank, EVENTS: EV, catchUp, defaultRules,
+    bestParty, idleMercs, mercById, expressionOf, xpNeed, wageOf, hireCost, gearCost, rosterCap, matCap, facCost, boardCap, candCap, skillBonus, serialize, load, tierOf, decide, SGOALS, TREASURES, craft, classOptions, changeClass, tre, seasonOf, SEASONS, regLevel, guildRank, EVENTS: EV, catchUp, defaultRules,
     refreshBoard, refreshCands, autopilot, canDispatch, riskTarget, expDuration, partyMembers, DAY, HOUR, LEVEL_CAP, checkAch, setExpr, pushLog };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMSim = api;
 })(typeof window !== 'undefined' ? window : globalThis);
