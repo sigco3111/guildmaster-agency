@@ -1,0 +1,499 @@
+/* 길드마스터: 에이전시 - UI (MIT). 게임 규칙은 sim.js, 데이터는 data.js */
+(function () {
+  'use strict';
+  const P = window.PixMerc, W = window.PixWorld, T = window.PixTools, FX = window.PixelFX, S = window.GMSim, D = window.GMData;
+  const { JOBS, TRAITS, TREE, TYPES, REGIONS, RANKS, TIERS, FACILITIES, FAC_IDS, ACHIEVEMENTS } = D;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const SAVE = 'gm-agency-save-v1', BACKUP = 'gm-agency-backup-v1', PREF = 'gm-agency-pref-v1';
+  let G = null, running = false, speed = 1, soundOn = true, tab = 'quest', pointerDown = false;
+  const ui = { selMerc: null };
+  try { const pr = JSON.parse(localStorage.getItem(PREF) || '{}'); if (pr.speed) speed = pr.speed; if (pr.sound === false) soundOn = false; } catch (e) { }
+  const savePref = () => { try { localStorage.setItem(PREF, JSON.stringify({ speed, sound: soundOn })); } catch (e) { } };
+
+  // ---------- 소리 ----------
+  let actx = null; const sfxCache = {};
+  function sfx(name, vol) {
+    if (!soundOn) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const smp = sfxCache[name] || (sfxCache[name] = T.Audio.sfx(name, 7));
+      const buf = actx.createBuffer(1, smp.length, T.Audio.SR); buf.getChannelData(0).set(smp);
+      const src = actx.createBufferSource(); src.buffer = buf; const g = actx.createGain(); g.gain.value = vol || .5; src.connect(g); g.connect(actx.destination); src.start();
+    } catch (e) { }
+  }
+
+  // ---------- 스프라이트 ----------
+  const mercObj = (m) => P.create(m.seed, m.job, Object.assign({}, m.ov || {}));
+  const mcache = new Map(), spCache = new Map();
+  function mobj(m) { const k = m.id + ':' + m.seed + ':' + m.job; let o = mcache.get(k); if (!o) { o = mercObj(m); mcache.set(k, o); } return o; }
+  function sprite(mo, key, anim, fr, expr) {
+    const k = key + anim + fr + expr; let c = spCache.get(k);
+    if (!c) { try { c = P.renderSprite(mo, anim, fr, expr); } catch (e) { c = P.renderSprite(mo, 'idle', 0, 'calm'); } if (spCache.size > 1500) spCache.clear(); spCache.set(k, c); }
+    return c;
+  }
+  function stamp(dst, src, x, y) {
+    x = Math.round(x); y = Math.round(y);
+    for (let j = 0; j < src.h; j++) { const yy = y + j; if (yy < 0 || yy >= dst.h) continue; for (let i = 0; i < src.w; i++) { const v = src.px[j * src.w + i]; if (v === -1) continue; const xx = x + i; if (xx < 0 || xx >= dst.w) continue; dst.px[yy * dst.w + xx] = v; } }
+  }
+  function toCanvasEl(c, scale) { const cv = document.createElement('canvas'); cv.width = c.w; cv.height = c.h; cv.getContext('2d').putImageData(new ImageData(P.toRGBA(c), c.w, c.h), 0, 0); return cv; }
+  function portraitEl(m, expr) { const o = mobj(m); const c = P.drawPortrait(o, expr || S.expressionOf(m, G)); return toCanvasEl(c); }
+  function faceEl(m) { const cv = portraitEl(m); return cv; }
+
+  // ---------- 길드 홀 ----------
+  const HW = 384, HH = 224, hallCv = $('#hall'), hctx = hallCv.getContext('2d'), fxCv = $('#fxc'), fctx = fxCv.getContext('2d');
+  let base = null, lights = [], emitters = [];
+  const DOOR = { x: 176, y: 44 }, BOARD = { x: 96, y: 76 };
+  const YARD = [[262, 120], [310, 120], [262, 164], [310, 164]], BEDS = [[22, 150], [64, 150], [22, 192], [64, 192], [106, 150], [106, 192]];
+  function buildHall() {
+    const c = new P.Canvas(HW, HH);
+    const tile = (kind, v, mask) => W.drawTile(kind, 'cave', v || 0, mask == null ? 255 : mask, 0);
+    for (let ty = 0; ty < 14; ty++) for (let tx = 0; tx < 24; tx++) {
+      const wall = ty < 4; const t = tile(wall ? 'wall' : 'floor', (tx * 3 + ty * 5) % 4); stamp(c, t, tx * 16, ty * 16);
+    }
+    // 벽 하단 그림자 줄
+    for (let x = 0; x < HW; x++) { c.px[(63) * HW + x] = 0x15110c; c.px[(62) * HW + x] = 0x241d12; }
+    // 바닥 구역: 러그(침상), 훈련장 바닥
+    const rug = (x, y, w, h, a, b) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const edge = i < 2 || j < 2 || i >= w - 2 || j >= h - 2; c.px[(y + j) * HW + x + i] = edge ? a : ((i + j) % 6 < 1 ? b : (i * j) % 5 === 0 ? 0x2a1c14 : 0x3a2418); } };
+    BEDS.forEach(([x, y]) => { rug(x - 10, y + 14, 40, 20, 0x8a6a2a, 0x5a3a20); });
+    YARD.forEach(([x, y]) => { for (let j = 0; j < 34; j++) for (let i = 0; i < 40; i++) { const e = i < 1 || j < 1 || i > 38 || j > 32; if (e) c.px[(y + 8 + j) * HW + x - 6 + i] = 0x3a3220; else if ((i + j) % 8 === 0) c.px[(y + 8 + j) * HW + x - 6 + i] = 0x5a4a30; } });
+    const prop = (n, x, y, v) => stamp(c, W.drawProp(n, 'cave', v || 0, 0), x, y);
+    // 벽 장식
+    for (let i = 0; i < 6; i++) prop('torch', 24 + i * 64 + 16, 30, 0);
+    prop('door', DOOR.x - 8, 46); prop('door', DOOR.x + 8, 46);
+    prop('stairs', 340, 46); prop('barrel', 18, 66); prop('barrel', 34, 66); prop('crate', 352, 66); prop('crate', 368, 66);
+    for (let i = 0; i < 4; i++) prop('sign', BOARD.x - 24 + i * 16, BOARD.y - 10, 0);
+    prop('chest', 200, 70); prop('well', 220, 68);
+    for (let j = 0; j < 3; j++) prop('crate', 6 + j * 16, 100);
+    for (let i = 0; i < c.px.length; i++) { const v = c.px[i]; if (v < 0) continue; const r = Math.min(255, (v >> 16 & 255) * 1.12), g = (v >> 8 & 255) * .98, b = (v & 255) * .7; c.px[i] = (r << 16) | (g << 8) | b; }
+    base = c;
+    lights = []; emitters = [];
+    for (let i = 0; i < 6; i++) { lights.push({ x: 24 + i * 64 + 24, y: 40, r: 56, i: 1.0, flicker: .3 }); const e = new T.Light.Emitter('fire', 24 + i * 64 + 24, 42, 11 + i); emitters.push(e); }
+  }
+
+  const hallM = new Map(); // merc id -> {x,y,tx,ty,t,anim,fr,ft,mode}
+  function homeOf(m, idx) {
+    if (m.training) { const k = idx % YARD.length; return { x: YARD[k][0] + 4, y: YARD[k][1] - 6, anim: 'attack', mode: 'train' }; }
+    if (m.status === 'injured' || m.status === 'resting') { const k = idx % BEDS.length; return { x: BEDS[k][0] + 2, y: BEDS[k][1] + 4, anim: 'rest', mode: 'rest' }; }
+    return null;
+  }
+  function updateHall(dt) {
+    const alive = new Set();
+    G.mercs.forEach((m, idx) => {
+      if (m.status === 'away') return; alive.add(m.id);
+      let h = hallM.get(m.id);
+      if (!h) { const ix = 120 + Math.random() * 120, iy = 100 + Math.random() * 90; h = { x: ix, y: iy, tx: ix, ty: iy, wt: 0, anim: 'idle', fr: 0, ft: 0, mode: 'idle' }; hallM.set(m.id, h); }
+      const home = homeOf(m, idx);
+      h.dead = false;
+      if (home) { if (h.mode !== home.mode) { h.mode = home.mode; h.tx = home.x; h.ty = home.y; } h.home = home; }
+      else { if (h.mode === 'train' || h.mode === 'rest') { h.mode = 'idle'; h.wt = 0; } h.home = null; }
+      const dx = h.tx - h.x, dy = h.ty - h.y, dist = Math.hypot(dx, dy);
+      if (dist > 1.5) { const sp = 34 * dt; h.x += dx / dist * Math.min(sp, dist); h.y += dy / dist * Math.min(sp, dist); h.anim = 'walk'; }
+      else if (h.home) { h.anim = h.home.anim; }
+      else { h.anim = 'idle'; h.wt -= dt; if (h.wt <= 0) { h.wt = 2 + Math.random() * 5; if (Math.random() < .55) { h.tx = 120 + Math.random() * 120; h.ty = 98 + Math.random() * 90; } } }
+      h.ft += dt; const fps = h.anim === 'walk' ? 7 : h.anim === 'attack' ? 6 : 3; h.fr = Math.floor(h.ft * fps);
+    });
+    hallM.forEach((h, id) => { if (!alive.has(id)) hallM.delete(id); });
+  }
+  const floats = new T.Feel.FloatText(), shake = new T.Feel.Shake(3); const fxList = []; let fontReady = false, hallT = 0, flash = 0;
+  function renderHall(dt) {
+    hallT += dt;
+    const c = new P.Canvas(HW, HH); c.px.set(base.px);
+    const drawList = [];
+    G.mercs.forEach((m) => { const h = hallM.get(m.id); if (!h) return; drawList.push({ m, h }); });
+    drawList.sort((a, b) => a.h.y - b.h.y);
+    drawList.forEach(({ m, h }) => {
+      const mo = mobj(m); const n = P.animFrames(mo, h.anim) || 1; const expr = S.expressionOf(m, G);
+      const sp = sprite(mo, m.id, h.anim, h.fr % n, expr);
+      stamp(c, sp, h.x - 16, h.y - 28);
+      if (m.status === 'injured') { const b = Math.floor(hallT * 2) % 2; if (b) for (let i = 0; i < 5; i++) c.set(h.x - 2 + i, h.y - 31, 0xe0534a); }
+      if (m === ui.sel) { for (let i = -8; i <= 8; i++) { c.set(Math.round(h.x + i), Math.round(h.y + 2), 0xf0c866); } }
+    });
+    // 모닥불/횃불
+    emitters.forEach((e) => { e.update(dt); e.draw(c); });
+    const L = lights.concat(drawList.map(({ h }) => ({ x: h.x, y: h.y - 14, r: 20, i: .35 })));
+    T.Light.applyLighting(c, L, { ambient: .6, tint: [22, 14, 6], levels: 8, time: hallT });
+    // 시설 표시: 간판 위 레벨 숫자 (글꼴)
+    if (fontReady) {
+      T.Text.drawText(c, '의뢰', BOARD.x - 8, BOARD.y + 12, 0xf0c866, { outline: 0x120e08 });
+      T.Text.drawText(c, '훈련장', YARD[0][0] - 2, YARD[0][1] - 18, 0xd6c08a, { outline: 0x120e08 });
+      T.Text.drawText(c, '숙소', 30, 134, 0xd6c08a, { outline: 0x120e08 });
+      T.Text.drawText(c, '출정구', DOOR.x - 14, 38, 0xd6c08a, { outline: 0x120e08 });
+      floats.update(dt); floats.draw(c);
+    }
+    const [ox, oy] = shake.update(dt);
+    hctx.putImageData(new ImageData(P.toRGBA(c), HW, HH), 0, 0);
+    if (ox || oy) { hallCv.style.transform = `translate(${ox}px,${oy}px)`; } else hallCv.style.transform = '';
+    // pixelfx 오버레이
+    if (fxList.length) {
+      const fr = FX.createFrame(HW, HH, 0, 0);
+      for (let i = fxList.length - 1; i >= 0; i--) {
+        const f = fxList[i]; f.fx.update(dt); f.fx.draw(fr, 'back'); f.fx.draw(fr, 'front');
+        if (f.fx.t > (f.mod.meta.duration || 1.5) + .2) fxList.splice(i, 1);
+      }
+      const out = new Uint8ClampedArray(HW * HH * 4); FX.composite(fr, out, null);
+      fctx.putImageData(new ImageData(out, HW, HH), 0, 0);
+    } else if (fxCv._dirty) { fctx.clearRect(0, 0, HW, HH); }
+    fxCv._dirty = fxList.length > 0;
+  }
+  function addFx(name, x, y, opt) {
+    const mod = FX.FX[name]; if (!mod) return;
+    try { fxList.push({ mod, fx: FX.createFx(mod, Object.assign({ x, y }, opt || {})) }); } catch (e) { console.warn('fx', name, e); }
+    if (fxList.length > 6) fxList.shift();
+  }
+  const posOf = (id) => { const h = hallM.get(id); return h ? { x: h.x, y: h.y - 12 } : { x: DOOR.x, y: DOOR.y + 16 }; };
+
+  // ---------- 알림/효과 처리 ----------
+  function toast(msg, kind) {
+    const box = $('#toasts'); const t = el('div', 'toast ' + (kind || ''), esc(msg)); box.appendChild(t);
+    while (box.children.length > 3) box.removeChild(box.firstChild);
+    setTimeout(() => { if (t.parentNode) t.parentNode.removeChild(t); }, 4200);
+  }
+  let logSeen = 0;
+  function drainFx() {
+    const q = G.fxq.splice(0, G.fxq.length);
+    q.forEach((e) => {
+      const m = e.id ? S.mercById(G, e.id) : null;
+      switch (e.kind) {
+        case 'poof': { const p = e.ids && e.ids[0] ? posOf(e.ids[0]) : { x: DOOR.x, y: DOOR.y + 20 }; emitters.push(Object.assign(new T.Light.Emitter('dust', p.x, p.y + 12, Math.floor(Math.random() * 999)), { ttl: 1 })); sfx('select', .35); break; }
+        case 'done':
+          if (e.result === 'great') { addFx('questComplete', 192, 66); sfx('powerup', .5); }
+          else if (e.result === 'fail') { sfx('cancel', .5); shake.trigger(3, .3); }
+          else { addFx('coinCollect', DOOR.x, DOOR.y + 36); sfx('coin', .5); }
+          if (e.rewards && e.rewards.gold > 0 && fontReady) floats.add('+' + e.rewards.gold + '금', DOOR.x, DOOR.y + 40, { color: 0xf0c866 });
+          break;
+        case 'levelup': { const p = posOf(e.id); addFx('healAoe', p.x, p.y + 14); if (fontReady) floats.add('레벨 업', p.x, p.y - 10, { crit: true }); sfx('powerup', .4); break; }
+        case 'hurt': { const p = posOf(e.id); addFx('hitSpark', p.x, p.y); shake.trigger(4, .35); sfx('hurt', .5); break; }
+        case 'ach': addFx('achievement', 192, 70); sfx('powerup', .5); toast('업적: ' + e.text, 'up'); break;
+        case 'build': addFx('confetti', 192, 60); sfx('powerup', .4); break;
+        case 'gear': { const p = posOf(e.id); addFx('hitSpark', p.x, p.y); sfx('select', .4); break; }
+        case 'recruit': addFx('summonRise', DOOR.x, DOOR.y + 30); sfx('coin', .4); break;
+        case 'retire': sfx('cancel', .3); break;
+        case 'event': if (e.ev === 'fail' || e.ev === 'poor') sfx('hurt', .25); else sfx('hit', .25); mapEvent(e); break;
+        case 'warn': toast(e.text, 'warn'); sfx('cancel', .3); break;
+      }
+    });
+    // 새 로그 -> 토스트 (경고/실패/업)
+    const n = G.log.length; const last = G.log[n - 1];
+    if (last && (n !== logSeen || ui.lastLog !== last)) {
+      const from = (ui.lastLog && G.log.lastIndexOf(ui.lastLog) >= 0) ? G.log.lastIndexOf(ui.lastLog) + 1 : Math.max(0, n - 2);
+      for (let i = from; i < n; i++) { const l = G.log[i]; if (l.kind === 'bad' || l.kind === 'up' || (l.kind === 'good' && /구출|합류|전설/.test(l.msg))) toast(l.msg, l.kind); }
+      ui.lastLog = last; logSeen = n;
+    }
+    for (let i = emitters.length - 1; i >= 6; i--) { emitters[i].ttl -= 1 / 60; if (emitters[i].ttl <= 0) emitters.splice(i, 1); }
+  }
+  function mapEvent() { }
+
+  // ---------- 저장 ----------
+  function save() { try { localStorage.setItem(SAVE, S.serialize(G)); return true; } catch (e) { toast('저장 실패: 저장소가 가득 찼다', 'bad'); return false; } }
+  function loadSave() { try { const s = localStorage.getItem(SAVE); if (!s) return null; return S.load(s); } catch (e) { return null; } }
+  function backup() { try { const s = localStorage.getItem(SAVE); if (s) localStorage.setItem(BACKUP, s); } catch (e) { } }
+  function newGame() { backup(); G = S.newGame(Math.floor(Math.random() * 1e9)); ui.lastLog = null; hallM.clear(); mcache.clear(); spCache.clear(); save(); }
+
+  // ---------- 메인 루프 ----------
+  let last = performance.now(), acc = 0, uiAcc = 0, saveAcc = 0;
+  function frame(now) {
+    const dt = Math.min(.1, (now - last) / 1000); last = now;
+    if (G) {
+      if (running) {
+        acc += dt * 6 * speed; // 1초 = 6분(게임 내)
+        let guard = 0; while (acc >= 1 && guard++ < 80) { const step = Math.min(acc, 10); S.tick(G, step); acc -= step; }
+        saveAcc += dt; if (saveAcc > 8) { saveAcc = 0; save(); }
+      }
+      updateHall(running ? dt : 0); drainFx(); renderHall(running ? dt : dt * .0);
+      uiAcc += dt; if (uiAcc > 1 && !pointerDown && !ui.modal) { uiAcc = 0; refresh(); }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- UI ----------
+  const TABS = [['quest', '의뢰'], ['merc', '용병'], ['fac', '시설'], ['map', '지도'], ['log', '기록'], ['set', '설정']];
+  function buildTabs() {
+    const nav = $('#tabs'); nav.innerHTML = '';
+    TABS.forEach(([k, n]) => { const b = el('button', k === tab ? 'on' : '', n + '<span class="n" data-n="' + k + '"></span>'); b.dataset.tab = k; nav.appendChild(b); });
+  }
+  function refreshTop() {
+    $('#r-gold').textContent = Math.floor(G.gold); $('#r-mats').textContent = G.mats + '/' + S.matCap(G);
+    $('#r-rep').textContent = G.rep; $('#r-tier').textContent = TIERS[G.tier].name;
+    $('#r-day').textContent = (G.day + 1) + '일'; const mi = Math.floor(G.t % 1440); $('#r-time').textContent = String(Math.floor(mi / 60)).padStart(2, '0') + ':' + String(mi % 60).padStart(2, '0');
+    $('#b-pause').textContent = running ? '||' : '>'; $('#b-speed').textContent = 'x' + speed; $('#b-sound').textContent = soundOn ? '소리' : '무음';
+    const nb = $('[data-n=quest]'); if (nb) nb.textContent = G.board.length ? ' ' + G.board.length : '';
+    const nm = $('[data-n=merc]'); if (nm) nm.textContent = ' ' + G.mercs.length;
+  }
+  function refresh() { refreshTop(); renderPanel(); }
+  const fmtDur = (m) => m >= 60 ? Math.floor(m / 60) + '시간 ' + (Math.round(m % 60) ? Math.round(m % 60) + '분' : '') : Math.round(m) + '분';
+  const clsOf = (c) => 'r-' + c;
+
+  function renderPanel() {
+    const p = $('#panel'); const y = window.scrollY;
+    const f = { quest: panelQuest, merc: panelMerc, fac: panelFac, map: panelMap, log: panelLog, set: panelSet }[tab];
+    const keepTa = document.activeElement && document.activeElement.tagName === 'TEXTAREA';
+    if (keepTa) return;
+    p.innerHTML = ''; f(p); window.scrollTo(0, y);
+    if (tab === 'map') mapAfter();
+  }
+  function questCard(q) {
+    const T_ = TYPES[q.type], R_ = REGIONS[q.region];
+    const idle = S.idleMercs(G); const bp = idle.length >= q.min ? S.bestParty(G, q, idle, S.riskTarget(G)) : null;
+    const hint = bp ? `<span class="${clsOf(bp.e ? bp.e.cls : 'mid')}">추천 편성 ${bp.e ? bp.e.label : ''}</span>` : '<span class="r-warn">쉬는 용병 부족</span>';
+    const c = el('div', 'card tap', `<div class="t"><span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div>
+      <div class="s">${T_.icon} ${T_.name} · ${R_.name} · ${q.min}~${q.max}명 · ${fmtDur(q.dur)} · 만료 ${Math.max(0, q.expire)}일</div>
+      <div class="spread"><span class="s">금 ${q.gold} · 평판 ${q.rep}${q.mats ? ' · 재료 ' + q.mats : ''}</span>${hint}</div>`);
+    c.dataset.act = 'quest'; c.dataset.id = q.id; return c;
+  }
+  function panelQuest(p) {
+    const mode = G.settings.mode;
+    p.appendChild(el('div', 'card', `<div class="spread"><span>위임 방식: <b style="color:var(--acc2)">${{ manual: '직접', semi: '반자동', full: '완전 위임' }[mode]}</b></span><button class="sm" data-act="tab" data-v="set">바꾸기</button></div>
+      <div class="s">${mode === 'full' ? '길드가 알아서 의뢰를 고르고 용병과 시설을 돌본다. 보고서만 읽으면 된다.' : mode === 'semi' ? '파견은 직접, 휴식과 훈련은 길드가 맡는다.' : '모든 것을 직접 정한다.'}</div>`));
+    p.appendChild(el('h2', '', '진행 중 (' + G.exps.length + ')'));
+    if (!G.exps.length) p.appendChild(el('div', 'card s', '출정 중인 파티가 없다.'));
+    G.exps.forEach((e) => {
+      const pr = Math.min(1, (G.t - e.start) / Math.max(1, e.end - e.start)); const names = S.partyMembers(G, e.ids).map((m) => m.name).join(', ');
+      const evs = e.out.events.filter((v) => e.start + v.at <= G.t && v.kind !== 'depart').slice(-1)[0];
+      const c = el('div', 'card tap', `<div class="t"><span class="badge rk">${RANKS[e.quest.rank]}</span><b>${esc(e.quest.title)}</b></div><div class="s">${esc(names)}${e.auto ? ' · 자동' : ''}</div>
+        <div class="bar"><i style="width:${Math.round(pr * 100)}%"></i></div><div class="s">${evs ? esc(evs.text) : '길을 나선다.'}</div>`);
+      c.dataset.act = 'watch'; c.dataset.id = e.id; p.appendChild(c);
+    });
+    p.appendChild(el('h2', '', '의뢰판 (' + G.board.length + '/' + S.boardCap(G) + ')'));
+    if (!G.board.length) p.appendChild(el('div', 'card s', '새 의뢰를 기다리는 중이다.'));
+    G.board.forEach((q) => p.appendChild(questCard(q)));
+  }
+  function statusText(m) {
+    if (m.status === 'away') return '출정 중'; if (m.status === 'injured') return '부상'; if (m.status === 'resting') return '휴식'; if (m.training) return '훈련'; return '대기';
+  }
+  function panelMerc(p) {
+    p.appendChild(el('h2', '', `용병 ${G.mercs.length}/${S.rosterCap(G)}`));
+    G.mercs.forEach((m) => {
+      const st = S.stats(m, G); const c = el('div', 'card tap mrow');
+      c.appendChild(faceEl(m));
+      const b = el('div', 'g', `<div class="t"><b>${esc(m.name)}</b><span class="badge">${JOBS[m.job].name}</span><span class="badge">Lv${m.level}</span><span class="s">${statusText(m)}</span></div>
+        <div class="bar hp ${m.hp < st.hp * .4 ? 'low' : ''}"><i style="width:${Math.round(Math.min(1, m.hp / st.hp) * 100)}%"></i></div>
+        <div class="s">${m.traits.map((t) => `<span class="tag">${TRAITS[t].name}</span>`).join('')}${m.sp ? '<span class="tag" style="color:var(--acc2)">스킬 ' + m.sp + '</span>' : ''}</div>`);
+      c.appendChild(b); c.dataset.act = 'merc'; c.dataset.id = m.id; p.appendChild(c);
+    });
+    p.appendChild(el('h2', '', '후보 (' + G.cands.length + ')'));
+    if (!G.cands.length) p.appendChild(el('div', 'card s', '후보가 없다. 다음 날 새로 온다.'));
+    G.cands.forEach((c0) => {
+      const m = c0.m, cost = c0.cost; const c = el('div', 'card mrow');
+      c.appendChild(faceEl(m));
+      c.appendChild(el('div', 'g', `<div class="t"><b>${esc(m.name)}</b><span class="badge">${JOBS[m.job].name}</span><span class="badge">Lv${m.level}</span></div>
+        <div class="s">${JOBS[m.job].blurb}${m.inherit ? ' · 선배의 특성을 이었다' : ''}</div><div class="s">${m.traits.map((t) => `<span class="tag">${TRAITS[t].name}</span>`).join('')}</div>`));
+      const b = el('button', 'sm pri', cost ? cost + '금<br>고용' : '무료<br>고용'); b.dataset.act = 'hire'; b.dataset.id = m.id;
+      if (G.mercs.length >= S.rosterCap(G) || G.gold < cost) b.disabled = true; c.appendChild(b); p.appendChild(c);
+    });
+  }
+  function panelFac(p) {
+    p.appendChild(el('h2', '', '시설'));
+    FAC_IDS.forEach((f) => {
+      const F = FACILITIES[f], lv = G.fac[f], max = lv >= F.max, cost = S.facCost(G, f);
+      const c = el('div', 'card', `<div class="spread"><div><b>${F.name}</b> <span class="badge">Lv${lv}/${F.max}</span><div class="s">${F.desc}</div></div></div>`);
+      const b = el('button', 'sm pri', max ? '최대' : `올리기 ${cost.gold}금${cost.mats ? ' + 재료 ' + cost.mats : ''}`); b.dataset.act = 'fac'; b.dataset.id = f;
+      if (max || G.gold < cost.gold || G.mats < cost.mats) b.disabled = true; b.style.marginTop = '6px'; c.appendChild(b); p.appendChild(c);
+    });
+    p.appendChild(el('div', 'card s', '완전 위임이면 길드가 필요한 시설을 알아서 올린다 (하루 예산 안에서).'));
+  }
+  function panelLog(p) {
+    p.appendChild(el('h2', '', '길드 일지'));
+    G.log.slice(-60).reverse().forEach((l) => { const d = Math.floor(l.t / 1440) + 1, mi = Math.floor(l.t % 1440); p.appendChild(el('div', 'logl ' + l.kind, `<i>${d}일 ${String(Math.floor(mi / 60)).padStart(2, '0')}:${String(mi % 60).padStart(2, '0')}</i>${esc(l.msg)}`)); });
+    p.appendChild(el('h2', '', `업적 ${Object.keys(G.ach).length}/${ACHIEVEMENTS.length}`));
+    ACHIEVEMENTS.forEach((a) => { const got = !!G.ach[a[0]]; p.appendChild(el('div', 'logl' + (got ? ' up' : ''), `${got ? '■' : '□'} ${a[1]} <span class="s">${a[2]}</span>`)); });
+    p.appendChild(el('h2', '', '도감'));
+    p.appendChild(el('div', 'card s', '직업 ' + Object.keys(G.codex.jobs).length + '/13 · 지역 ' + Object.keys(G.codex.regions).length + '/5<br>' + D.JOB_IDS.map((j) => `<span class="tag" style="${G.codex.jobs[j] != null ? 'color:var(--acc2)' : ''}">${G.codex.jobs[j] != null ? JOBS[j].name : '???'}</span>`).join('')));
+    p.appendChild(el('h2', '', '전설의 전당 (' + G.hall.length + ')'));
+    if (!G.hall.length) p.appendChild(el('div', 'card s', '아직 은퇴한 용병이 없다.'));
+    G.hall.slice().reverse().forEach((h) => p.appendChild(el('div', 'card', `<b>${esc(h.name)}</b> <span class="badge">${JOBS[h.job].name}</span> <span class="badge">Lv${h.level}</span><div class="s">${h.day + 1}일차에 ${esc(h.why)} · 의뢰 ${h.quests}회 · ${h.traits.map((t) => TRAITS[t].name).join(', ')}</div>`)));
+  }
+  function panelSet(p) {
+    const st = G.settings;
+    p.appendChild(el('h2', '', '위임'));
+    const seg = el('div', 'seg'); [['manual', '직접'], ['semi', '반자동'], ['full', '완전 위임']].forEach(([k, n]) => { const b = el('button', st.mode === k ? 'on' : '', n); b.dataset.act = 'mode'; b.dataset.v = k; seg.appendChild(b); });
+    p.appendChild(seg);
+    const slider = (key, label, min, max, step, fmt) => { const w = el('div'); w.innerHTML = `<label class="set">${label}: <b id="sv-${key}" style="color:var(--acc2)">${fmt(st[key])}</b></label><input type="range" data-set="${key}" min="${min}" max="${max}" step="${step}" value="${st[key]}">`; p.appendChild(w); };
+    slider('risk', '위험 감수 (높을수록 어려운 의뢰도 보낸다)', 0, 100, 5, (v) => v + '%');
+    slider('budget', '하루 투자 예산', 0, 1500, 20, (v) => v + '금');
+    slider('restPct', '이 체력 아래면 쉰다', 20, 90, 5, (v) => v + '%');
+    slider('reserve', '남겨둘 금', 0, 800, 10, (v) => v + '금');
+    p.appendChild(el('h2', '', '게임'));
+    const r = el('div', 'row'); [['b-save', '지금 저장', 'save'], ['b-exp', '백업 내보내기', 'export'], ['b-imp', '불러오기', 'import']].forEach(([id, n, a]) => { const b = el('button', 'g', n); b.dataset.act = a; r.appendChild(b); }); p.appendChild(r);
+    const r2 = el('div', 'row'); r2.style.marginTop = '6px';
+    const bn = el('button', 'g', '새 게임 (자동 백업)'); bn.dataset.act = 'newgame'; r2.appendChild(bn);
+    const br = el('button', 'g', '백업 복원'); br.dataset.act = 'restore'; r2.appendChild(br); p.appendChild(r2);
+    p.appendChild(el('h2', '', '정보'));
+    const cb = el('button', 'g', '크레딧'); cb.dataset.act = 'credits'; cb.style.width = '100%'; p.appendChild(cb);
+    p.appendChild(el('div', 'card s', '게임 시간은 이 화면을 열어둔 동안만 흐른다. 끄면 멈춘다. 자동 저장은 8초마다.<br>통계: 성공 ' + G.stats.wins + ' · 실패 ' + G.stats.fails + ' · 중상 ' + G.stats.injuries + ' · 은퇴 ' + G.stats.retired));
+  }
+
+  // ---------- 모달 ----------
+  function openModal(title, build) {
+    const m = $('#modal'); m.innerHTML = ''; const sh = el('div', 'sheet'); const hd = el('div', 'hd', `<b>${esc(title)}</b>`); const x = el('button', 'sm', '닫기'); x.dataset.act = 'close'; hd.appendChild(x); sh.appendChild(hd);
+    const body = el('div'); sh.appendChild(body); m.appendChild(sh); m.hidden = false; ui.modal = true; build(body); return body;
+  }
+  function closeModal() { $('#modal').hidden = true; ui.modal = false; ui.party = null; ui.sel = null; refresh(); }
+  function questModal(qid) {
+    const q = G.board.find((x) => x.id === qid); if (!q) return;
+    ui.party = ui.party && ui.partyQ === qid ? ui.party : []; ui.partyQ = qid;
+    const draw = (body) => {
+      body.innerHTML = ''; const T_ = TYPES[q.type];
+      body.appendChild(el('div', 'card', `<div class="t"><span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div><div class="s">${T_.icon} ${T_.name} · ${REGIONS[q.region].name} · 상대: ${esc(q.enemy)}${q.client ? ' · 의뢰인: ' + esc(q.client) : ''}</div>
+        <div class="s">${T_.desc}</div><div class="s">보수 금 ${q.gold} · 평판 ${q.rep}${q.mats ? ' · 재료 ' + q.mats : ''} · ${fmtDur(q.dur)} · ${q.min}~${q.max}명</div>`));
+      const est = ui.party.length ? S.estimate(G, q, ui.party) : null;
+      body.appendChild(el('div', 'card', est ? `예상 위험 <b class="${clsOf(est.cls)}">${est.label}</b> <span class="s">(${est.ratio.toFixed(2)})</span>` : '<span class="s">용병을 골라라.</span>'));
+      const idle = G.mercs.filter((m) => m.status === 'idle' || m.status === 'resting');
+      idle.forEach((m) => {
+        const on = ui.party.includes(m.id); const r = el('div', 'party-pick' + (on ? ' on' : '')); r.appendChild(faceEl(m)); r.firstChild.style.width = '32px'; r.firstChild.style.height = '32px';
+        r.appendChild(el('div', 'g', `<b>${esc(m.name)}</b> <span class="s">${JOBS[m.job].name} Lv${m.level}${m.status === 'resting' ? ' · 쉬는 중' : ''} · 체력 ${Math.round(m.hp)}</span>`));
+        r.dataset.act = 'pick'; r.dataset.id = m.id; body.appendChild(r);
+      });
+      if (!idle.length) body.appendChild(el('div', 'card s', '쉬는 용병이 없다.'));
+      const row = el('div', 'row'); row.style.marginTop = '8px';
+      const b1 = el('button', 'g', '추천 편성'); b1.dataset.act = 'auto';
+      const b2 = el('button', 'g pri', '출정'); b2.dataset.act = 'go'; const err = S.canDispatch(G, q, ui.party); if (err) b2.disabled = true;
+      row.appendChild(b1); row.appendChild(b2); body.appendChild(row);
+      if (err && ui.party.length) body.appendChild(el('div', 's r-warn', err));
+    };
+    ui.redraw = draw; openModal('의뢰', draw);
+  }
+  function mercModal(id) {
+    const m = S.mercById(G, id); if (!m) return; ui.sel = m;
+    ui.redraw = (body) => {
+      const m2 = S.mercById(G, id); if (!m2) { closeModal(); return; }
+      body.innerHTML = ''; const st = S.stats(m2, G); const r = el('div', 'mrow'); const pc = faceEl(m2); pc.style.width = '72px'; pc.style.height = '72px'; r.appendChild(pc);
+      r.appendChild(el('div', 'g', `<div class="t"><b style="font-size:16px">${esc(m2.name)}</b></div><div class="s">${JOBS[m2.job].name} · Lv${m2.level} (${Math.floor(m2.xp)}/${S.xpNeed(m2.level)}) · ${statusText(m2)}</div><div class="s">의뢰 ${m2.quests}회 · 충성 ${Math.round(m2.loyalty)} · 장비 ${m2.gear}</div>`));
+      body.appendChild(r);
+      body.appendChild(el('div', 'card', `체력 ${Math.round(m2.hp)}/${st.hp} · 공격 ${st.atk} · 마력 ${st.mag} · 방어 ${st.def} · 속도 ${st.spd} · 행운 ${st.luk}<div class="s">${m2.traits.map((t) => `<span class="tag">${TRAITS[t].name}</span> ${TRAITS[t].desc}`).join('<br>')}</div>`));
+      body.appendChild(el('h2', '', '스킬 (남은 점수 ' + m2.sp + ')'));
+      TREE[m2.job].forEach((n, i) => {
+        const have = m2.skills.includes(i), req = D.NODE_REQ[i]; const row = el('div', 'skill' + (have ? ' have' : ''));
+        row.appendChild(el('div', 'g', `${have ? '■' : '□'} <b>${n.name}</b> <span class="s">${Object.entries(n.fx).map(([k, v]) => k + ' +' + Math.round(v * 100) + '%').join(' ')}${req != null ? ' · 선행 ' + TREE[m2.job][req].name : ''}</span>`));
+        if (!have) { const b = el('button', 'sm', D.NODE_COST[i] + '점'); b.dataset.act = 'skill'; b.dataset.id = i; if (m2.sp < D.NODE_COST[i] || (req != null && !m2.skills.includes(req))) b.disabled = true; row.appendChild(b); }
+        body.appendChild(row);
+      });
+      const gc = S.gearCost(m2); const row = el('div', 'row'); row.style.marginTop = '10px';
+      const bg = el('button', 'g', `장비 강화 ${gc.gold}금${gc.mats ? '+재료' + gc.mats : ''}`); bg.dataset.act = 'gear'; if (m2.gear >= G.fac.smithy || G.gold < gc.gold || G.mats < gc.mats) bg.disabled = true;
+      const bt = el('button', 'g' + (m2.training ? ' pri' : ''), m2.training ? '훈련 중 (해제)' : '훈련'); bt.dataset.act = 'train'; if (m2.status !== 'idle' && !m2.training) bt.disabled = true;
+      row.appendChild(bg); row.appendChild(bt); body.appendChild(row);
+      const br = el('button', '', '은퇴시키기'); br.style.marginTop = '8px'; br.dataset.act = 'retire'; if (m2.status === 'away') br.disabled = true; body.appendChild(br);
+    };
+    openModal('용병', ui.redraw);
+  }
+  function creditsModal() {
+    openModal('크레딧', (b) => {
+      b.innerHTML = `<pre class="cr">길드마스터: 에이전시
+MIT License. Copyright (c) 2026 sigco3111.
+
+모든 스프라이트, 타일, 지도, 소리는 pixmerc (MIT, sigco3111)의 코드가 그린다.
+전투 효과는 pixelfx-ko (sigco3111)에서 가져왔다.
+글꼴: 갈무리 (Galmuri, SIL OFL 1.1, (c) 2019-2025 Lee Minseo). 화면 글꼴은 jsDelivr에서 불러온다.
+
+다른 저장소의 코드나 에셋은 쓰지 않았다 (아이디어만 참고).
+자세한 내용은 CREDITS.md 참고.</pre>`;
+    });
+  }
+
+  // ---------- 지도 ----------
+  const MW = 24, MH = 17; let mapCache = null;
+  function mapFor(e) {
+    const key = e.id; if (mapCache && mapCache.key === key) return mapCache;
+    const R_ = REGIONS[e.quest.region]; const map = W.generateValid(R_.kind === 'dungeon' ? 'dungeon' : 'field', MW, MH, e.quest.seed % 100000, { theme: R_.theme });
+    const frames = [W.renderMap(map, { frame: 0, markers: false }), W.renderMap(map, { frame: 1, markers: false })];
+    // BFS
+    const sp = map.spawn, ex = (map.exits && map.exits[0]) || { x: MW - 2, y: MH - 2 };
+    const prev = new Int32Array(MW * MH).fill(-2); const q = [sp.y * MW + sp.x]; prev[q[0]] = -1;
+    for (let i = 0; i < q.length; i++) { const c = q[i], cx = c % MW, cy = (c / MW) | 0; [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= MW || ny >= MH) return; const n = ny * MW + nx; if (prev[n] !== -2 || map.solid[n]) return; prev[n] = c; q.push(n); }); }
+    let cur = ex.y * MW + ex.x, path = []; if (prev[cur] === -2) { cur = q[q.length - 1]; } while (cur !== -1) { path.push([cur % MW, (cur / MW) | 0]); cur = prev[cur]; } path.reverse();
+    mapCache = { key, map, frames, path: path.length > 1 ? path : [[sp.x, sp.y], [sp.x, sp.y]] }; return mapCache;
+  }
+  let mapT = 0;
+  function panelMap(p) {
+    const e = G.exps.find((x) => x.id === ui.watch) || G.exps[0];
+    if (!e) { p.appendChild(el('div', 'card s', '출정 중인 파티가 없다. 의뢰를 보내면 여기서 길을 따라가는 모습을 볼 수 있다.')); p.appendChild(el('h2', '', '지역')); Object.keys(REGIONS).forEach((r) => p.appendChild(el('div', 'card', `<b>${REGIONS[r].name}</b> <span class="s">${G.codex.regions[r] ? '방문함' : '미지'} · 난이도 x${REGIONS[r].mult} · ${G.intel[r] ? '정찰 ' + G.intel[r] : ''}</span>`))); return; }
+    ui.watch = e.id;
+    const cv = el('canvas'); cv.id = 'mapc'; cv.width = MW * 16; cv.height = MH * 16; p.appendChild(cv);
+    p.appendChild(el('div', 'card', `<div class="t"><span class="badge rk">${RANKS[e.quest.rank]}</span><b>${esc(e.quest.title)}</b></div><div class="s">${REGIONS[e.quest.region].name} · ${esc(S.partyMembers(G, e.ids).map((m) => m.name).join(', '))}</div>`));
+    G.exps.length > 1 && G.exps.forEach((x) => { const b = el('button', 'sm' + (x.id === e.id ? ' pri' : ''), esc(x.quest.title)); b.dataset.act = 'watch'; b.dataset.id = x.id; b.style.margin = '0 4px 4px 0'; p.appendChild(b); });
+    p.appendChild(el('h2', '', '보고'));
+    e.out.events.filter((v) => e.start + v.at <= G.t).forEach((v) => p.appendChild(el('div', 'logl ' + ({ great: 'good', fail: 'bad', poor: 'warn' }[v.kind] || ''), `${v.phase ? '[' + v.phase + '] ' : ''}${esc(v.text)}${v.dmg && v.dmg.length ? ' <i>' + v.dmg.map(([id, d]) => (S.mercById(G, id) || { name: '?' }).name + ' -' + d).join(', ') + '</i>' : ''}`)));
+  }
+  function mapAfter() { }
+  function drawMap() {
+    const cv = $('#mapc'); if (!cv || tab !== 'map') return; const e = G.exps.find((x) => x.id === ui.watch); if (!e) return;
+    const mc = mapFor(e); const ctx = cv.getContext('2d'); const fr = mc.frames[Math.floor(mapT * 2) % 2];
+    const pr = Math.min(1, Math.max(0, (G.t - e.start) / Math.max(1, e.end - e.start))); const pos = pr * (mc.path.length - 1); const i0 = Math.floor(pos), f = pos - i0;
+    const a = mc.path[i0], b = mc.path[Math.min(mc.path.length - 1, i0 + 1)];
+    const c = new P.Canvas(cv.width, cv.height); c.px.set(fr.px);
+    const ms = S.partyMembers(G, e.ids); const x0 = (a[0] + (b[0] - a[0]) * f) * 16 + 8, y0 = (a[1] + (b[1] - a[1]) * f) * 16 + 14;
+    const evNow = e.out.events.some((v) => v.kind !== 'depart' && v.kind !== 'return' && Math.abs(e.start + v.at - G.t) < 14);
+    ms.forEach((m, k) => { const mo = mobj(m); const anim = evNow ? 'attack' : 'walk'; const n = P.animFrames(mo, anim) || 1; const sp = sprite(mo, m.id, anim, Math.floor(mapT * 7) % n, S.expressionOf(m, G)); stamp(c, sp, x0 - 16 - (k % 2) * 12 + (k > 1 ? 6 : 0), y0 - 28 - Math.floor(k / 2) * 10 + (k % 2) * 4); });
+    if (fontReady) { const ex = mc.path[mc.path.length - 1]; T.Text.drawText(c, '목적지', ex[0] * 16 - 6, ex[1] * 16 - 14, 0xf0c866, { outline: 0x120e08 }); }
+    ctx.putImageData(new ImageData(P.toRGBA(c), c.w, c.h), 0, 0);
+  }
+
+  // ---------- 이벤트 ----------
+  function act(a, d) {
+    const id = +d.id;
+    switch (a) {
+      case 'tab': tab = d.v; buildTabs(); refresh(); break;
+      case 'quest': questModal(id); break;
+      case 'watch': ui.watch = id; tab = 'map'; buildTabs(); refresh(); break;
+      case 'pick': { const i = ui.party.indexOf(id); if (i >= 0) ui.party.splice(i, 1); else ui.party.push(id); sfx('select', .3); ui.redraw($('#modal .sheet > div:last-child')); break; }
+      case 'auto': { const q = G.board.find((x) => x.id === ui.partyQ); const bp = S.bestParty(G, q, S.idleMercs(G).concat(G.mercs.filter((m) => m.status === 'resting' && m.hp > 5)), S.riskTarget(G)); if (bp) ui.party = bp.ids.slice(); else toast('편성할 용병이 모자란다', 'warn'); ui.redraw($('#modal .sheet > div:last-child')); break; }
+      case 'go': { const r = S.dispatch(G, ui.partyQ, ui.party); if (!r.ok) { toast(r.err, 'warn'); break; } ui.party = null; closeModal(); toast('출정했다', 'good'); save(); break; }
+      case 'merc': mercModal(id); break;
+      case 'hire': { const r = S.hire(G, id); if (r && r.ok === false) toast(r.err, 'warn'); else sfx('coin', .4); refresh(); break; }
+      case 'fac': { const r = S.upgradeFacility(G, d.id); if (!r.ok) toast(r.err, 'warn'); refresh(); break; }
+      case 'skill': { const r = S.learnSkill(G, ui.sel.id, +d.id); if (!r.ok) toast(r.err, 'warn'); else sfx('powerup', .3); ui.redraw($('#modal .sheet > div:last-child')); break; }
+      case 'gear': { const r = S.upgradeGear(G, ui.sel.id); if (!r.ok) toast(r.err, 'warn'); ui.redraw($('#modal .sheet > div:last-child')); break; }
+      case 'train': { const r = S.setTraining(G, ui.sel.id, !ui.sel.training); if (r && r.ok === false) toast(r.err, 'warn'); ui.redraw($('#modal .sheet > div:last-child')); break; }
+      case 'retire': if (confirm(ui.sel.name + '을(를) 은퇴시킬까? 특성은 다음 세대에 이어진다.')) { S.retire(G, ui.sel.id, '은퇴'); closeModal(); } break;
+      case 'close': closeModal(); break;
+      case 'mode': G.settings.mode = d.v; refresh(); break;
+      case 'save': save() && toast('저장했다', 'good'); break;
+      case 'export': { const blob = new Blob([S.serialize(G)], { type: 'application/json' }); const u = URL.createObjectURL(blob); const a2 = document.createElement('a'); a2.href = u; a2.download = 'guildmaster-save.json'; a2.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); break; }
+      case 'import': openModal('불러오기', (b) => { b.innerHTML = '<div class="s">백업 파일의 내용을 붙여넣는다. 현재 게임은 자동으로 백업된다.</div><textarea id="imp"></textarea><div class="row" style="margin-top:8px"><input type="file" id="impf" accept="application/json"><button class="pri g" data-act="doimport">적용</button></div>'; const f = $('#impf', b); f.onchange = () => { const r = new FileReader(); r.onload = () => { $('#imp').value = r.result; }; r.readAsText(f.files[0]); }; }); break;
+      case 'doimport': try { const g = S.load($('#imp').value); backup(); G = g; hallM.clear(); save(); closeModal(); toast('불러왔다', 'good'); } catch (e) { toast('읽을 수 없는 데이터', 'bad'); } break;
+      case 'newgame': if (confirm('새 게임을 시작할까? 현재 게임은 백업 슬롯에 보관된다.')) { newGame(); refresh(); toast('새 길드를 열었다', 'good'); } break;
+      case 'restore': { const b = localStorage.getItem(BACKUP); if (!b) { toast('백업이 없다', 'warn'); break; } if (confirm('백업을 복원할까? 현재 게임은 사라진다.')) { try { const cur = localStorage.getItem(SAVE); G = S.load(b); if (cur) localStorage.setItem(BACKUP, cur); hallM.clear(); save(); refresh(); toast('복원했다', 'good'); } catch (e) { toast('백업이 손상되었다', 'bad'); } } break; }
+      case 'credits': creditsModal(); break;
+    }
+  }
+  document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
+  document.addEventListener('pointerup', () => { setTimeout(() => { pointerDown = false; }, 50); }, true);
+  document.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-tab],[data-act]'); if (!b) return;
+    if (b.dataset.tab) { tab = b.dataset.tab; buildTabs(); refresh(); sfx('select', .25); return; }
+    act(b.dataset.act, b.dataset);
+  });
+  document.addEventListener('input', (ev) => { const r = ev.target.closest('[data-set]'); if (!r) return; const k = r.dataset.set; G.settings[k] = +r.value; const o = $('#sv-' + k); if (o) o.textContent = r.value + (k === 'risk' || k === 'restPct' ? '%' : '금'); });
+  $('#b-pause').onclick = () => { running = !running; refreshTop(); };
+  $('#b-speed').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; savePref(); refreshTop(); };
+  $('#b-sound').onclick = () => { soundOn = !soundOn; savePref(); refreshTop(); if (soundOn) sfx('select'); };
+  hallCv.addEventListener('click', (ev) => {
+    if (!G) return; const r = hallCv.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * HW, y = (ev.clientY - r.top) / r.height * HH;
+    let best = null, bd = 1e9; hallM.forEach((h, id) => { const d = Math.hypot(x - h.x, y - (h.y - 14)); if (d < 18 && d < bd) { bd = d; best = id; } });
+    if (best) mercModal(best);
+  });
+  window.addEventListener('visibilitychange', () => { if (document.hidden && G) { running = false; save(); refreshTop(); } });
+  window.addEventListener('pagehide', () => { if (G) save(); });
+
+  // ---------- 시작 ----------
+  function startTitle() {
+    const sv = loadSave(); const btns = $('#title-btns'); btns.innerHTML = ''; $('#title-sub').textContent = sv ? (sv.day + 1) + '일차 · 용병 ' + sv.mercs.length + '명 · 금 ' + Math.floor(sv.gold) : '용병 길드를 열고, 맡겨두고, 지켜본다.';
+    const go = (g) => { G = g; running = true; $('#title').hidden = true; buildTabs(); refresh(); sfx('select'); };
+    if (sv) { const c = el('button', 'pri', '이어하기'); c.onclick = () => go(sv); btns.appendChild(c); const n = el('button', '', '새 게임'); n.onclick = () => { if (confirm('저장된 게임은 백업 슬롯으로 옮겨진다. 새로 시작할까?')) { newGame(); go(G); } }; btns.appendChild(n); }
+    else { const c = el('button', 'pri', '길드 문을 연다'); c.onclick = () => { newGame(); go(G); }; btns.appendChild(c); }
+    const cr = el('button', '', '크레딧'); cr.onclick = () => { if (!G) G = S.newGame(1); creditsModal(); }; btns.appendChild(cr);
+  }
+  function demoStart() {
+    const m = /auto=(\d+)/.exec(location.hash); if (!m) return false;
+    G = S.newGame(7); for (let i = 0; i < +m[1] * 144; i++) { S.tick(G, 10); } G.fxq.length = 0; const t = /tab=(\w+)/.exec(location.hash); if (t) tab = t[1];
+    running = /run/.test(location.hash); $('#title').hidden = true; buildTabs(); refresh(); return true;
+  }
+  buildHall();
+  (async () => { try { await T.Text.loadFont(window.GALMURI9_B64); fontReady = true; } catch (e) { console.warn('font', e); } if (!demoStart()) startTitle(); })();
+  window.GM = { get G() { return G; }, S, act, sfx, addFx, setTab: (t) => { tab = t; buildTabs(); refresh(); }, speed: (v) => { speed = v; }, run: (v) => { running = v; } };
+  // 지도 애니메이션
+  setInterval(() => { if (G && tab === 'map') { mapT += .1; drawMap(); } }, 100);
+  requestAnimationFrame(frame);
+})();

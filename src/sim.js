@@ -1,0 +1,800 @@
+/* 길드마스터: 에이전시 - 게임 규칙(화면 없음, Node에서도 돌아감). MIT */
+(function (root) {
+  'use strict';
+  const D = typeof module !== 'undefined' && module.exports ? require('./data.js') : root.GMData;
+  const { JOBS, JOB_IDS, TRAITS, TRAIT_IDS, TREE, NODE_REQ, NODE_COST, TYPES, TYPE_IDS, REGIONS, REGION_IDS,
+    RANK_POWER, RANK_DUR, RANK_GOLD, RANK_REP, TIERS, FACILITIES, FAC_IDS, ACHIEVEMENTS, NAMES_A, NAMES_B, EPITHETS } = D;
+
+  const DAY = 1440, HOUR = 60;
+  const POWER_K = 1.8;       // 의뢰 난이도 전체 배율
+  const LEVEL_CAP = 30;
+  const GROW = 0.14;         // 레벨당 능력치 성장
+  const GEAR_PCT = 0.09;     // 장비 1단계당 공격/마력/방어
+  const SAVE_VER = 1;
+
+  // ---------- 난수 ----------
+  function rng(seed) {
+    let a = seed >>> 0;
+    const f = function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    f.int = (n) => Math.floor(f() * n);
+    f.pick = (arr) => arr[Math.floor(f() * arr.length)];
+    f.chance = (p) => f() < p;
+    return f;
+  }
+  function hash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const round = Math.round;
+
+  // ---------- 상태 ----------
+  function newGame(seed) {
+    seed = seed == null ? (Date.now() & 0x7fffffff) : seed;
+    const s = {
+      v: SAVE_VER, seed, rngN: 1, t: 0, day: 0, gold: 240, mats: 6, rep: 0, peakRep: 0, tier: 0, nextId: 1,
+      mercs: [], hall: [], board: [], cands: [], exps: [], intel: {}, legacy: [], log: [],
+      fac: {}, settings: { mode: 'full', risk: 45, budget: 400, restPct: 55, reserve: 60 },
+      codex: { jobs: {}, enemies: {}, regions: {}, traits: {}, types: {} },
+      stats: { wins: 0, fails: 0, great: 0, injuries: 0, retired: 0, cleanStreak: 0, delegDays: 0, inherited: 0, goldEarned: 0, spentToday: 0, dispatched: 0 },
+      ach: {}, fxq: [], lastAutoAt: -999, wagesPaid: true, legacyScore: 0,
+    };
+    FAC_IDS.forEach(f => { s.fac[f] = FACILITIES[f].start; });
+    const R = rng(seed ^ 0xA11CE);
+    ['warrior', 'cleric', 'archer'].forEach(j => addMerc(s, makeMerc(s, R, { job: j, level: 1 })));
+    refreshBoard(s, true);
+    refreshCands(s);
+    pushLog(s, '길드 문을 열었다. 의뢰 게시판에 첫 종이가 붙었다.', 'sys');
+    return s;
+  }
+
+  function rnd(s) { return rng((s.seed ^ Math.imul(s.rngN++, 0x9E3779B1)) >>> 0); }
+
+  function pushLog(s, msg, kind) {
+    s.log.push({ t: s.t, msg, kind: kind || 'info' });
+    if (s.log.length > 160) s.log.splice(0, s.log.length - 160);
+  }
+  function fx(s, e) { if (s.fxq.length < 40) s.fxq.push(e); }
+
+  // ---------- 용병 ----------
+  function makeName(R) { return R.pick(NAMES_A) + R.pick(NAMES_B); }
+
+  function makeMerc(s, R, o) {
+    o = o || {};
+    const job = o.job || pickJob(s, R);
+    const traits = (o.traits || []).slice();
+    while (traits.length < 2) {
+      const t = R.pick(TRAIT_IDS);
+      if (!traits.includes(t) && !conflict(traits, t)) traits.push(t);
+    }
+    const seed = R.int(0x7fffffff);
+    const base = window_pixmerc_options(seed, job);
+    const m = {
+      id: s.nextId++, name: o.name || makeName(R), job, level: o.level || 1, xp: 0, hp: 1, traits,
+      seed, race: base.race, ov: base.ov, skills: [], sp: 0, gear: 0, status: 'idle', injuredUntil: 0, injuryCount: 0,
+      loyalty: 70, quests: 0, kills: 0, hired: s.t, age: 0, expr: 'calm', exprUntil: 0, training: false, expId: 0, inherit: o.inherit || null,
+    };
+    m.sp = Math.max(0, m.level - 1);
+    m.hp = stats(m, s).hp;
+    return m;
+  }
+  function conflict(list, t) {
+    const pairs = [['brave', 'coward'], ['careful', 'fierce'], ['loyal', 'greedy'], ['careful', 'trickster']];
+    return pairs.some(([a, b]) => (list.includes(a) && t === b) || (list.includes(b) && t === a));
+  }
+  // 외형: 시드로 종족/머리 등을 정한다. pixmerc가 있으면 유효한 값만, 없으면(테스트) 빈 값.
+  function window_pixmerc_options(seed, job) {
+    const R = rng(seed);
+    const races = ['human', 'human', 'human', 'elf', 'orc', 'beast', 'horned'];
+    const ov = {};
+    ov.race = R.pick(races);
+    if (R.chance(.3)) ov.beard = true;
+    if (R.chance(.18)) ov.scar = true;
+    if (R.chance(.35)) ov.cape = true;
+    return { race: ov.race, ov };
+  }
+  function pickJob(s, R) {
+    const have = {};
+    s.mercs.forEach(m => { have[m.job] = (have[m.job] || 0) + 1; });
+    const pool = JOB_IDS.filter(j => JOBS[j].tier <= s.tier + 1 && !(JOBS[j].tier > 1 && s.tier < JOBS[j].tier - 0));
+    const list = pool.length ? pool : ['warrior'];
+    const w = list.map(j => 1 / (1 + (have[j] || 0) * 1.5) * (JOBS[j].tier === 1 ? 1.3 : 1));
+    let tot = w.reduce((a, b) => a + b, 0), r = R() * tot;
+    for (let i = 0; i < list.length; i++) { r -= w[i]; if (r <= 0) return list[i]; }
+    return list[0];
+  }
+  function addMerc(s, m) {
+    s.mercs.push(m);
+    s.codex.jobs[m.job] = (s.codex.jobs[m.job] || 0) + 1;
+    m.traits.forEach(t => { s.codex.traits[t] = true; });
+    return m;
+  }
+
+  function skillBonus(m) {
+    const out = { hp: 0, atk: 0, mag: 0, def: 0, spd: 0, luk: 0, heal: 0, morale: 0, gold: 0, mats: 0, xp: 0, vs: {} };
+    (m.skills || []).forEach(i => {
+      const n = TREE[m.job][i]; if (!n) return;
+      for (const k in n.fx) {
+        if (k === 'vs') for (const t in n.fx.vs) out.vs[t] = (out.vs[t] || 0) + n.fx.vs[t];
+        else out[k] += n.fx[k];
+      }
+    });
+    return out;
+  }
+  function traitSum(m, key) { let v = 0; m.traits.forEach(t => { v += TRAITS[t][key] || 0; }); return v; }
+
+  // 유효 능력치: 레벨, 스킬, 장비, 특성 반영
+  function stats(m, s) {
+    const j = JOBS[m.job], g = 1 + GROW * (m.level - 1), sb = skillBonus(m), gear = 1 + GEAR_PCT * m.gear;
+    const atkT = 1 + traitSum(m, 'atkPct'), lukT = 1 + traitSum(m, 'lukPct');
+    return {
+      hp: round(j.hp * g * (1 + sb.hp)),
+      atk: j.atk * g * (1 + sb.atk) * gear * atkT,
+      mag: j.mag * g * (1 + sb.mag) * gear,
+      def: j.def * g * (1 + sb.def) * gear,
+      spd: j.spd * g * (1 + sb.spd),
+      luk: j.luk * g * (1 + sb.luk) * lukT,
+    };
+  }
+  const xpNeed = (lv) => round(34 * Math.pow(lv, 1.42));
+  const wageOf = (m) => Math.max(2, round((2 + .9 * m.level) * traitProd(m, 'wage')));
+  function traitProd(m, key) { let v = 1; m.traits.forEach(t => { if (TRAITS[t][key]) v *= TRAITS[t][key]; }); return v; }
+  const hireCost = (m) => 30 + 22 * m.level + (m.inherit ? 20 : 0);
+  const gearCost = (m) => ({ gold: round(30 * Math.pow(m.gear + 1, 1.6)), mats: (m.gear + 1) * 3 });
+  const rosterCap = (s) => 4 + 2 * s.fac.dorm;
+  const matCap = (s) => 40 + 40 * s.fac.store;
+  const facCost = (s, f) => ({ gold: round(FACILITIES[f].base * Math.pow(2, s.fac[f])), mats: FACILITIES[f].mats * (s.fac[f] + 1) });
+  const tierOf = (rep) => { let t = 0; TIERS.forEach((x, i) => { if (rep >= x.rep) t = i; }); return t; };
+
+  function mercById(s, id) { return s.mercs.find(m => m.id === id); }
+  function expressionOf(m, s) {
+    if (m.exprUntil > s.t && m.expr) return m.expr;
+    const st = stats(m, s);
+    if (m.status === 'injured') return 'fear';
+    if (m.hp < st.hp * .3) return 'fear';
+    if (!s.wagesPaid) return 'hungry';
+    if (m.status === 'resting') return 'calm';
+    return 'calm';
+  }
+  function setExpr(m, name, s, mins) { m.expr = name; m.exprUntil = s.t + (mins || DAY * .6); }
+
+  // ---------- 의뢰 ----------
+  const CLIENTS_ESCORT = ['상인 일행', '순례자', '약사', '밀사', '캐러밴'];
+  const SITES = ['옛 제단', '버려진 야영지', '무너진 탑', '수상한 입구', '이끼 낀 비석'];
+  const CLIENTS_RESCUE = ['붙잡힌 농부', '납치된 학자', '실종된 견습생', '포로가 된 상인'];
+
+  function allowedRanks(tier) {
+    return { min: Math.max(0, tier - 1), max: Math.min(5, tier + 1) };
+  }
+  function genQuest(s, R) {
+    const type = R.pick(TYPE_IDS);
+    const regs = REGION_IDS.filter(r => REGIONS[r].tier <= s.tier);
+    const region = R.pick(regs);
+    const { min, max } = allowedRanks(s.tier);
+    const rank = clamp(min + R.int(max - min + 1) + (R.chance(.15) ? 1 : 0) - (R.chance(.2) ? 1 : 0), 0, Math.min(5, s.tier + 1));
+    const reg = REGIONS[region];
+    const enemy = reg.enemies[Math.min(reg.enemies.length - 1, Math.floor(rank / 2) + (R.chance(.4) ? 1 : 0))];
+    let title, client = '';
+    if (type === 'hunt') title = `${reg.name} ${enemy} 토벌`;
+    else if (type === 'escort') { client = R.pick(CLIENTS_ESCORT); title = `${client} 호위 (${reg.name})`; }
+    else if (type === 'explore') title = `${reg.name} 탐사: ${R.pick(SITES)}`;
+    else if (type === 'gather') title = `${reg.name} 재료 수집`;
+    else if (type === 'scout') title = `${reg.name} 정찰: ${enemy} 동향`;
+    else { client = R.pick(CLIENTS_RESCUE); title = `${client} 구출 (${reg.name})`; }
+    const typeGold = { hunt: 1.0, escort: 1.05, explore: .95, gather: .6, scout: .55, rescue: 1.2 }[type];
+    const matsBase = { hunt: .6, escort: .3, explore: 1.0, gather: 2.2, scout: .2, rescue: .3 }[type];
+    const durMul = { hunt: 1, escort: 1.15, explore: 1.1, gather: .85, scout: .55, rescue: 1.2 }[type];
+    const vary = 0.92 + R() * .16;
+    return {
+      id: s.nextId++, type, region, rank, title, enemy, client, seed: R.int(0x7fffffff),
+      dur: round(RANK_DUR[rank] * durMul * (0.9 + R() * .2)),
+      gold: round(RANK_GOLD[rank] * typeGold * vary),
+      mats: round((2 + rank * 3) * matsBase * vary),
+      rep: round(RANK_REP[rank] * ({ scout: .8, gather: .6 }[type] || 1)),
+      min: 2, max: 4, expire: s.day + 2 + R.int(3), created: s.t,
+    };
+  }
+  function boardCap(s) { return 4 + s.fac.tavern + (s.tier >= 2 ? 1 : 0); }
+  function refreshBoard(s, first) {
+    s.board = s.board.filter(q => q.expire > s.day);
+    const R = rnd(s), cap = boardCap(s);
+    let guard = 0;
+    while (s.board.length < cap && guard++ < 20) {
+      const q = genQuest(s, R);
+      if (s.board.some(o => o.title === q.title)) continue;
+      s.board.push(q);
+    }
+  }
+  function candCap(s) { return Math.min(5, 2 + s.fac.tavern); }
+  function refreshCands(s) {
+    const R = rnd(s);
+    s.cands = s.cands.filter(c => c.free); // 구조된 용병은 남는다
+    const top = s.mercs.reduce((a, m) => Math.max(a, m.level), 1);
+    let inh = false;
+    while (s.cands.length < candCap(s)) {
+      const o = { level: clamp(top - 2 + R.int(4), 1, LEVEL_CAP) };
+      if (s.legacy.length && !inh) { o.traits = [s.legacy.shift()]; o.inherit = true; o.level = Math.min(LEVEL_CAP, o.level + 1); inh = true; }
+      const m = makeMerc(s, R, o);
+      m.status = 'cand';
+      s.cands.push({ m, cost: hireCost(m), free: false });
+    }
+  }
+
+  // ---------- 판정 ----------
+  function partyMembers(s, ids) { return ids.map(id => mercById(s, id)).filter(Boolean); }
+  function hpFactor(m, s) { const st = stats(m, s); return .6 + .4 * clamp(m.hp / st.hp, 0, 1); }
+  function moraleOf(members) {
+    let v = 0;
+    members.forEach(m => { v += skillBonus(m).morale + traitSum(m, 'party'); if (m.job === 'bard') v += .04; });
+    return v;
+  }
+  function rolePenalty(type, members) {
+    const front = members.some(m => JOBS[m.job].role === 'front');
+    const scout = members.some(m => JOBS[m.job].role === 'scout');
+    if (type === 'hunt' && !front) return .86;
+    if (type === 'escort' && !front) return .72;
+    if (type === 'explore' && !scout) return .93;
+    if (type === 'rescue' && !scout) return .9;
+    return 1;
+  }
+  function phaseScore(q, w, members, s) {
+    const morale = moraleOf(members), pen = rolePenalty(q.type, members);
+    let sum = 0;
+    members.forEach(m => {
+      const st = stats(m, s), sb = skillBonus(m);
+      let sc = 0;
+      for (const k in w) sc += w[k] * st[k];
+      let mul = hpFactor(m, s) * (1 + (sb.vs[q.type] || 0) + (traitSum(m, q.type) || 0) + (q.type === 'explore' ? 0 : 0));
+      if (q.type === 'explore') mul *= 1;
+      mul *= 1 + (traitSum(m, 'spdMod') || 0) * (w.spd || 0);
+      sum += sc * mul;
+    });
+    return sum * (1 + morale) * pen;
+  }
+  function requiredPower(s, q, phaseMult) {
+    const reg = REGIONS[q.region];
+    let r = RANK_POWER[q.rank] / POWER_K * reg.mult * phaseMult;
+    if ((s.intel[q.region] || 0) > 0) r *= .88;
+    return r;
+  }
+  // 소음 없는 예상치 (화면 표시와 위임 판단용)
+  function estimate(s, q, ids) {
+    const members = partyMembers(s, ids);
+    if (members.length < 1) return { ratio: 0, min: 0, label: '편성 필요', cls: 'bad' };
+    const T = TYPES[q.type];
+    const rs = T.weights.map(([, w, pm]) => phaseScore(q, w, members, s) / requiredPower(s, q, pm));
+    const avg = rs.reduce((a, b) => a + b, 0) / rs.length, mn = Math.min.apply(null, rs);
+    const r = avg * .6 + mn * .4;
+    return { ratio: r, avg, min: mn, label: riskLabel(r), cls: r >= 1.25 ? 'good' : r >= .95 ? 'mid' : r >= .75 ? 'warn' : 'bad' };
+  }
+  function riskLabel(r) { return r >= 1.5 ? '안전' : r >= 1.25 ? '낮음' : r >= .95 ? '보통' : r >= .75 ? '높음' : '위험'; }
+
+  function qualityOf(ratio) { return ratio >= 1.5 ? 'great' : ratio >= 1.0 ? 'ok' : ratio >= .7 ? 'poor' : 'fail'; }
+  const QSC = { great: 2, ok: 1, poor: .5, fail: 0 };
+
+  const LINES = {
+    hunt: {
+      great: ['{lead}의 신호로 {enemy}를 한 번에 몰아붙였다.', '{enemy}는 반격할 틈도 없이 무너졌다.'],
+      ok: ['{enemy}와 정면으로 맞붙어 버텨냈다.', '피해는 있었지만 {enemy}를 밀어냈다.'],
+      poor: ['{enemy}가 예상보다 거셌다. 겨우 틈을 만들었다.', '대열이 흔들렸다. 간신히 물러서며 싸웠다.'],
+      fail: ['{enemy}에게 밀려 대열이 무너졌다.', '더는 버틸 수 없어 물러섰다.'],
+    },
+    escort: {
+      great: ['매복은 {lead}가 먼저 발견했다. 일행은 털끝 하나 안 다쳤다.', '길이 깨끗하게 열렸다.'],
+      ok: ['습격이 있었지만 {client}를 지켜냈다.', '짐수레가 흔들렸지만 무사히 지나갔다.'],
+      poor: ['{client}가 놀랐다. 아슬아슬하게 막아냈다.', '수레 한 쪽이 부서졌다. 그래도 길은 이어졌다.'],
+      fail: ['매복에 크게 당했다. {client}가 다쳤다.', '호위선이 뚫렸다.'],
+    },
+    explore: {
+      great: ['{lead}가 숨은 통로를 찾아냈다.', '함정을 전부 피해 안쪽까지 들어갔다.'],
+      ok: ['길을 더듬어 조사를 이어갔다.', '함정 몇 개를 비켜 지나갔다.'],
+      poor: ['바닥이 꺼졌다. 서둘러 빠져나왔다.', '길을 잃을 뻔했다.'],
+      fail: ['함정에 걸려 조사를 접었다.', '더 들어갈 수 없는 곳이었다.'],
+    },
+    gather: {
+      great: ['재료가 넘쳐나 수레가 모자랐다.', '좋은 자리를 먼저 찾아 한 번에 거뒀다.'],
+      ok: ['꾸준히 재료를 모아 돌아왔다.', '무리 없이 수레를 채웠다.'],
+      poor: ['절반 정도만 모았다.', '날씨가 나빠 작업이 더뎠다.'],
+      fail: ['빈 손으로 돌아섰다.', '재료가 상해 쓸 수 없었다.'],
+    },
+    scout: {
+      great: ['적의 배치를 정확히 그려왔다.', '발자국 하나 남기지 않고 끝냈다.'],
+      ok: ['필요한 정보를 얻었다.', '눈에 띄지 않게 둘러보고 왔다.'],
+      poor: ['들킬 뻔했지만 일부 정보는 얻었다.', '절반만 보고 물러났다.'],
+      fail: ['발각되어 급히 도망쳤다.', '아무것도 얻지 못했다.'],
+    },
+    rescue: {
+      great: ['경비를 소리 없이 제압하고 {client}를 구했다.', '들키기 전에 문을 열었다.'],
+      ok: ['교전 끝에 {client}를 데리고 나왔다.', '탈출로를 확보해 빠져나왔다.'],
+      poor: ['{client}를 업고 겨우 빠져나왔다.', '추격을 뿌리치느라 진을 뺐다.'],
+      fail: ['경비가 너무 많았다. 구출에 실패했다.', '{client}를 두고 물러서야 했다.'],
+    },
+  };
+
+  // 결과 계산: 시드 고정(퀘스트 시드 + 편성). 반환은 저장 가능한 순수 객체.
+  function resolve(s, q, ids) {
+    const members = partyMembers(s, ids), T = TYPES[q.type];
+    const R = rng((q.seed ^ hash(ids.join(','))) >>> 0);
+    const lead = members.slice().sort((a, b) => b.level - a.level)[0];
+    const heal = Math.min(.5, members.reduce((a, m) => a + skillBonus(m).heal + (m.job === 'cleric' ? .18 : 0), 0));
+    const lukAvg = members.reduce((a, m) => a + stats(m, s).luk, 0) / members.length;
+    const variance = members.reduce((a, m) => a + traitSum(m, 'variance'), 0);
+    const hp = {}; members.forEach(m => { hp[m.id] = m.hp; });
+    const down = {};
+    const events = [];
+    let clientHp = 100, score = 0;
+    const dur = expDuration(s, q, members);
+    const n = T.weights.length;
+    const bonus = { goldMul: 0, mats: 0, chest: false };
+    events.push({ at: 0, kind: 'depart', text: `${members.map(m => m.name).join(', ')} 출발.`, fx: 'poof' });
+    T.weights.forEach(([pname, w, pm], i) => {
+      const req = requiredPower(s, q, pm);
+      const base = phaseScore(q, w, members, s) / req;
+      const noise = .88 + .24 * R() + clamp(lukAvg / 260, 0, .12) + (R() - .5) * 2 * variance;
+      const ratio = base * noise;
+      const qual = qualityOf(ratio);
+      score += QSC[qual];
+      // 피해
+      let pool = req * .9 * T.hazard * clamp(1.35 - ratio, .03, 1.3);
+      if (q.type === 'explore' && pname === '함정' && !members.some(m => JOBS[m.job].role === 'scout') && qual !== 'great') pool *= 1.4;
+      const dmgLines = [];
+      if (pool > 0.4) {
+        const targets = Math.min(members.length, qual === 'fail' ? 2 : 1 + (R.chance(.35) ? 1 : 0));
+        const weights = members.map(m => (JOBS[m.job].role === 'front' ? 2.2 : 1) * (hp[m.id] > 0 ? 1 : 0.1));
+        for (let k = 0; k < targets; k++) {
+          let tot = weights.reduce((a, b) => a + b, 0), r = R() * tot, idx = 0;
+          for (idx = 0; idx < members.length; idx++) { r -= weights[idx]; if (r <= 0) break; }
+          idx = Math.min(idx, members.length - 1);
+          const m = members[idx];
+          const st = stats(m, s);
+          let d = pool * 1.7 / targets * (22 / (22 + st.def)) * traitProd(m, 'dmg') * (1 - heal);
+          if (qual === 'fail') d *= traitProd(m, 'failDmg');
+          d = Math.max(1, round(d));
+          hp[m.id] -= d;
+          dmgLines.push([m.id, d]);
+          if (hp[m.id] <= st.hp * .12 && !down[m.id]) { down[m.id] = true; hp[m.id] = Math.max(0, hp[m.id]); }
+        }
+      }
+      if (heal > 0 && qual !== 'fail') {
+        members.forEach(m => { const st = stats(m, s); if (hp[m.id] > 0) hp[m.id] = Math.min(st.hp, hp[m.id] + round(st.hp * .05 * (heal / .2))); });
+      }
+      if (q.type === 'escort') clientHp -= clamp(1.4 - ratio, 0, 1.4) * 34;
+      if (q.type === 'explore' && qual === 'great' && R.chance(.5)) { bonus.chest = true; bonus.mats += 2 + q.rank * 2; bonus.goldMul += .12; }
+      let line = R.pick(LINES[q.type][qual]).replace('{lead}', lead.name).replace('{enemy}', q.enemy).replace('{client}', q.client || '의뢰인').replace('{region}', REGIONS[q.region].name);
+      const tm = R.pick(members), tl = tm.traits.map(t => TRAITS[t].line).filter(Boolean);
+      if (tl.length && R.chance(.45)) line += ' ' + R.pick(tl).replace('{n}', tm.name);
+      events.push({
+        at: round(dur * (i + 1) / (n + 1)), kind: qual, phase: pname, ratio: +ratio.toFixed(2), text: line, dmg: dmgLines,
+        fx: qual === 'great' ? 'crit' : qual === 'ok' ? 'hit' : qual === 'poor' ? 'blunt' : 'blunt',
+      });
+    });
+    const avg = score / n;
+    let result = avg >= 1.5 ? 'great' : avg >= .85 ? 'success' : avg >= .4 ? 'partial' : 'fail';
+    if (q.type === 'escort' && clientHp <= 0) result = 'fail';
+    if (q.type === 'escort' && clientHp <= 30 && result === 'great') result = 'success';
+    const mulBy = { great: 1.3, success: 1, partial: .5, fail: 0 }[result];
+    const gmul = 1 + members.reduce((a, m) => a + (traitSum(m, 'gold') + skillBonus(m).gold), 0) / members.length + Math.min(.2, Math.floor(s.legacyScore / 10) * .01 || 0) + bonus.goldMul;
+    const mmul = 1 + members.reduce((a, m) => a + traitSum(m, 'mats') + skillBonus(m).mats + (m.job === 'alchemist' ? .2 : 0), 0) / members.length;
+    const rewards = {
+      gold: round(q.gold * 1.5 * mulBy * gmul),
+      mats: round((q.mats + bonus.mats) * (result === 'fail' ? 0 : Math.max(.5, mulBy)) * mmul),
+      rep: result === 'fail' ? -Math.max(1, round(q.rep * .5)) : round(q.rep * (result === 'partial' ? .4 : result === 'great' ? 1.25 : 1)),
+      intel: q.type === 'scout' && result !== 'fail' ? (result === 'partial' ? 1 : 2) : 0,
+      recruit: q.type === 'rescue' && (result === 'success' || result === 'great') && R.chance(.55),
+    };
+    // 경험치: 파티가 클수록 1인당 몫이 줄어든다
+    const xpBase = (12 + q.rank * 14) * ({ great: 1.3, success: 1, partial: .6, fail: .3 }[result]);
+    const share = xpBase / (.6 + .2 * members.length);
+    const xp = {}; members.forEach(m => { xp[m.id] = round(share * (1 + traitSum(m, 'xp') + skillBonus(m).xp)); });
+    const endText = ({ great: '완벽한 성공. 보고서가 자랑스럽게 쓰였다.', success: '의뢰를 완수했다.', partial: '절반의 성과로 돌아왔다.', fail: '의뢰에 실패하고 돌아왔다.' })[result];
+    events.push({ at: dur, kind: 'return', text: endText, fx: result === 'fail' ? null : 'confetti' });
+    const injured = Object.keys(down).map(Number);
+    return { result, hp, down: injured, rewards, xp, events, dur, clientHp: round(clientHp), score: +avg.toFixed(2) };
+  }
+  function expDuration(s, q, members) {
+    const sp = members.reduce((a, m) => a + stats(m, s).spd, 0) / Math.max(1, members.length);
+    const lvl = members.reduce((a, m) => a + m.level, 0) / members.length;
+    return round(q.dur * clamp(1.28 - sp / (22 + lvl * 1.2), .72, 1.15));
+  }
+
+  // ---------- 행동 ----------
+  function canDispatch(s, q, ids) {
+    const members = partyMembers(s, ids);
+    if (!q) return '의뢰가 없다';
+    if (members.length < q.min) return `최소 ${q.min}명 필요`;
+    if (members.length > q.max) return `최대 ${q.max}명`;
+    if (members.some(m => m.status !== 'idle' && m.status !== 'resting')) return '쉬는 용병만 보낼 수 있다';
+    if (new Set(ids).size !== ids.length) return '중복 편성';
+    if (TIERS[s.tier] == null) return '';
+    return '';
+  }
+  function dispatch(s, qid, ids) {
+    const q = s.board.find(x => x.id === qid);
+    const err = canDispatch(s, q, ids);
+    if (err) return { ok: false, err };
+    const members = partyMembers(s, ids);
+    const out = resolve(s, q, ids);
+    const exp = { id: s.nextId++, qid: q.id, quest: q, ids: ids.slice(), start: s.t, end: s.t + out.dur, out, shown: 0, auto: !!s._auto };
+    s.board = s.board.filter(x => x.id !== qid);
+    members.forEach(m => { m.status = 'away'; m.expId = exp.id; m.training = false; });
+    if ((s.intel[q.region] || 0) > 0) s.intel[q.region]--;
+    s.exps.push(exp);
+    s.stats.dispatched++;
+    s.codex.regions[q.region] = true;
+    s.codex.types[q.type] = (s.codex.types[q.type] || 0);
+    pushLog(s, `「${q.title}」 출정: ${members.map(m => m.name).join(', ')}`, 'go');
+    fx(s, { kind: 'poof', ids: ids.slice() });
+    return { ok: true, exp };
+  }
+
+  function levelUp(s, m) {
+    let ups = 0;
+    while (m.level < LEVEL_CAP && m.xp >= xpNeed(m.level)) {
+      m.xp -= xpNeed(m.level); m.level++; m.sp++; ups++;
+      m.hp = Math.min(stats(m, s).hp, m.hp + round(stats(m, s).hp * .25));
+    }
+    if (m.level >= LEVEL_CAP) m.xp = 0;
+    if (ups) {
+      setExpr(m, 'happy', s, DAY * .5);
+      pushLog(s, `${m.name}이(가) ${m.level}레벨이 되었다.`, 'up');
+      fx(s, { kind: 'levelup', id: m.id });
+    }
+    return ups;
+  }
+
+  function finishExp(s, e) {
+    const q = e.quest, o = e.out, members = partyMembers(s, e.ids);
+    const ok = o.result === 'success' || o.result === 'great';
+    members.forEach(m => {
+      m.status = 'idle'; m.expId = 0; m.quests++;
+      const st = stats(m, s);
+      m.hp = clamp(o.hp[m.id] != null ? o.hp[m.id] : m.hp, 0, st.hp);
+      m.xp += o.xp[m.id] || 0;
+      m.age += 0;
+      if (o.down.includes(m.id)) {
+        m.status = 'injured'; m.injuryCount++; s.stats.injuries++;
+        m.hp = Math.max(1, round(st.hp * .05));
+        m.injuredUntil = s.t + round(DAY * 1.1 * (1 - .15 * s.fac.clinic));
+        setExpr(m, 'fear', s, DAY);
+        pushLog(s, `${m.name}이(가) 중상을 입고 쓰러졌다.`, 'bad');
+        fx(s, { kind: 'hurt', id: m.id });
+      } else if (o.result === 'great') { setExpr(m, m.job === 'rogue' || m.traits.includes('greedy') ? 'sly' : 'happy', s); }
+      else if (o.result === 'fail') { setExpr(m, 'angry', s); m.loyalty = clamp(m.loyalty - 4, 0, 100); }
+      else if (o.result === 'success') { setExpr(m, 'happy', s, DAY * .35); m.loyalty = clamp(m.loyalty + 1, 0, 100); }
+      levelUp(s, m);
+    });
+    if (o.result === 'great') { const l = members.slice().sort((a, b) => b.level - a.level)[0]; if (l.status !== 'injured') setExpr(l, 'dominant', s); }
+    s.gold += o.rewards.gold;
+    s.stats.goldEarned += o.rewards.gold;
+    s.mats = Math.min(matCap(s), s.mats + o.rewards.mats);
+    if (s.mats >= matCap(s)) warn(s, '창고가 가득 찼다. 재료가 버려진다.');
+    s.rep = Math.max(0, s.rep + o.rewards.rep);
+    s.peakRep = Math.max(s.peakRep, s.rep);
+    if (o.rewards.intel) s.intel[q.region] = (s.intel[q.region] || 0) + o.rewards.intel;
+    if (ok) {
+      s.stats.wins++; s.codex.enemies[q.enemy] = (s.codex.enemies[q.enemy] || 0) + 1; s.codex.types[q.type] = (s.codex.types[q.type] || 0) + 1;
+      if (o.result === 'great') s.stats.great++;
+      s.stats.cleanStreak = o.down.length ? 0 : s.stats.cleanStreak + 1;
+    } else if (o.result === 'fail') { s.stats.fails++; s.stats.cleanStreak = 0; }
+    else { s.stats.cleanStreak = o.down.length ? 0 : s.stats.cleanStreak; }
+    if (o.rewards.recruit) {
+      const R = rnd(s);
+      const m = makeMerc(s, R, { level: clamp(q.rank * 3 + 2, 1, LEVEL_CAP) });
+      m.status = 'cand';
+      s.cands.push({ m, cost: 0, free: true });
+      pushLog(s, `구출된 ${m.name}(${JOBS[m.job].name})이(가) 길드에 합류하고 싶어 한다.`, 'good');
+      fx(s, { kind: 'recruit' });
+    }
+    const tag = { great: '대성공', success: '성공', partial: '부분 성공', fail: '실패' }[o.result];
+    pushLog(s, `「${q.title}」 ${tag}. 금 ${o.rewards.gold >= 0 ? '+' : ''}${o.rewards.gold}, 평판 ${o.rewards.rep >= 0 ? '+' : ''}${o.rewards.rep}${o.rewards.mats ? ', 재료 +' + o.rewards.mats : ''}`, ok ? 'good' : (o.result === 'fail' ? 'bad' : 'info'));
+    fx(s, { kind: o.result === 'fail' ? 'fail' : 'done', result: o.result, rewards: o.rewards, ids: e.ids.slice() });
+    s.tier = Math.max(s.tier, tierOf(s.peakRep));
+    s.exps = s.exps.filter(x => x.id !== e.id);
+    checkAch(s);
+  }
+  function warn(s, msg) { s.fxq.push({ kind: 'warn', text: msg }); pushLog(s, msg, 'warn'); }
+
+  function checkAch(s) {
+    ACHIEVEMENTS.forEach(([id, name, desc, test]) => {
+      if (!s.ach[id] && test(s)) {
+        s.ach[id] = s.day;
+        pushLog(s, `업적 달성: ${name}`, 'ach');
+        fx(s, { kind: 'ach', text: name });
+      }
+    });
+  }
+
+  function hire(s, cid) {
+    const c = s.cands.find(x => x.m.id === cid);
+    if (!c) return { ok: false, err: '후보가 없다' };
+    if (s.mercs.length >= rosterCap(s)) return { ok: false, err: '정원이 가득 찼다 (숙소를 키우자)' };
+    if (s.gold < c.cost) return { ok: false, err: '금이 모자란다' };
+    s.gold -= c.cost; s.stats.spentToday += c.cost;
+    s.cands = s.cands.filter(x => x !== c);
+    c.m.status = 'idle'; c.m.hired = s.t; c.m.hp = stats(c.m, s).hp;
+    addMerc(s, c.m);
+    if (c.m.inherit) { s.stats.inherited++; pushLog(s, `${c.m.name}이(가) 선배의 특성 '${TRAITS[c.m.traits[0]].name}'을(를) 이어받았다.`, 'good'); }
+    pushLog(s, `${c.m.name}(${JOBS[c.m.job].name})을(를) 고용했다.`, 'info');
+    fx(s, { kind: 'poof', ids: [c.m.id] });
+    checkAch(s);
+    return { ok: true, m: c.m };
+  }
+  function retire(s, id, why) {
+    const m = mercById(s, id);
+    if (!m || m.status === 'away') return { ok: false, err: '지금은 보낼 수 없다' };
+    s.mercs = s.mercs.filter(x => x !== m);
+    s.hall.push({ id: m.id, name: m.name, job: m.job, level: m.level, quests: m.quests, traits: m.traits.slice(), seed: m.seed, ov: m.ov, day: s.day, why: why || '은퇴' });
+    if (s.hall.length > 60) s.hall.shift();
+    s.legacy.push(m.traits[0]);
+    s.stats.retired++;
+    s.legacyScore = (s.legacyScore || 0) + m.level;
+    pushLog(s, `${m.name}(${JOBS[m.job].name} Lv${m.level})이(가) ${why || '은퇴'}했다. 특성 '${TRAITS[m.traits[0]].name}'은(는) 후배에게 이어진다.`, 'info');
+    fx(s, { kind: 'retire', id: m.id });
+    checkAch(s);
+    return { ok: true };
+  }
+  function upgradeFacility(s, f) {
+    const F = FACILITIES[f];
+    if (s.fac[f] >= F.max) return { ok: false, err: '최대 레벨' };
+    const c = facCost(s, f);
+    if (s.gold < c.gold) return { ok: false, err: '금이 모자란다' };
+    if (s.mats < c.mats) return { ok: false, err: '재료가 모자란다' };
+    s.gold -= c.gold; s.mats -= c.mats; s.stats.spentToday += c.gold;
+    s.fac[f]++;
+    pushLog(s, `${F.name}이(가) ${s.fac[f]}레벨이 되었다.`, 'up');
+    fx(s, { kind: 'build', fac: f });
+    checkAch(s);
+    return { ok: true };
+  }
+  function learnSkill(s, id, idx) {
+    const m = mercById(s, id);
+    if (!m) return { ok: false, err: '용병 없음' };
+    if (m.skills.includes(idx)) return { ok: false, err: '이미 익힘' };
+    const req = NODE_REQ[idx];
+    if (req != null && !m.skills.includes(req)) return { ok: false, err: '선행 스킬이 필요하다' };
+    if (m.sp < NODE_COST[idx]) return { ok: false, err: '스킬 포인트 부족' };
+    m.sp -= NODE_COST[idx]; m.skills.push(idx);
+    const hpOld = stats(m, s).hp;
+    m.hp = Math.min(stats(m, s).hp, m.hp + (stats(m, s).hp - hpOld));
+    return { ok: true };
+  }
+  function upgradeGear(s, id) {
+    const m = mercById(s, id);
+    if (!m) return { ok: false, err: '용병 없음' };
+    if (m.gear >= s.fac.smithy) return { ok: false, err: s.fac.smithy ? '대장간 레벨이 낮다' : '대장간이 필요하다' };
+    const c = gearCost(m);
+    if (s.gold < c.gold) return { ok: false, err: '금이 모자란다' };
+    if (s.mats < c.mats) return { ok: false, err: '재료가 모자란다' };
+    s.gold -= c.gold; s.mats -= c.mats; s.stats.spentToday += c.gold; m.gear++;
+    fx(s, { kind: 'gear', id: m.id });
+    return { ok: true };
+  }
+  function setTraining(s, id, on) {
+    const m = mercById(s, id);
+    if (!m || m.status !== 'idle') return { ok: false, err: '쉬고 있는 용병만 가능' };
+    if (on) {
+      const used = s.mercs.filter(x => x.training).length;
+      if (used >= s.fac.yard + 1 && !m.training) return { ok: false, err: '훈련 자리가 없다' };
+    }
+    m.training = !!on;
+    return { ok: true };
+  }
+
+  // ---------- 시간 ----------
+  function tick(s, dt) {
+    // dt: 게임 분. 너무 크면 쪼갠다.
+    while (dt > 0) {
+      const step = Math.min(dt, 10);
+      stepOnce(s, step);
+      dt -= step;
+    }
+  }
+  function stepOnce(s, dt) {
+    s.t += dt;
+    // 부상, 휴식, 훈련
+    const dorm = 1 + .35 * (s.fac.dorm - 1), clinic = 1 + .45 * s.fac.clinic;
+    s.mercs.forEach(m => {
+      const st = stats(m, s);
+      if (m.status === 'injured') {
+        m.hp = Math.min(st.hp * .5, m.hp + st.hp * .5 * dt / (DAY * 1.1));
+        if (s.t >= m.injuredUntil) { m.status = 'idle'; pushLog(s, `${m.name}이(가) 일어났다.`, 'info'); }
+      } else if (m.status === 'idle' || m.status === 'resting') {
+        if (m.hp < st.hp) {
+          m.hp = Math.min(st.hp, m.hp + st.hp * .12 * (dt / HOUR) * dorm * clinic * traitProd(m, 'rest'));
+        }
+        if (m.training) {
+          m.xp += (.9 + .5 * s.fac.yard) * (dt / HOUR) * (1 + traitSum(m, 'xp'));
+          if (m.xp >= xpNeed(m.level)) levelUp(s, m);
+        }
+      }
+    });
+    // 원정 진행: 이벤트 노출
+    s.exps.slice().forEach(e => {
+      const el = s.t - e.start;
+      while (e.shown < e.out.events.length && e.out.events[e.shown].at <= el) {
+        const ev = e.out.events[e.shown++];
+        e.lastEvent = ev;
+        if (ev.kind !== 'depart' && ev.kind !== 'return') fx(s, { kind: 'event', exp: e.id, ev: ev.kind, fx: ev.fx });
+      }
+      if (s.t >= e.end) finishExp(s, e);
+    });
+    // 하루 경계
+    const day = Math.floor(s.t / DAY);
+    while (s.day < day) { s.day++; newDay(s); }
+    if (s.settings.mode !== 'manual' && s.t - s.lastAutoAt >= 15) { s.lastAutoAt = s.t; autopilot(s); }
+  }
+
+  function newDay(s) {
+    s.stats.spentToday = 0;
+    // 임금
+    const wages = s.mercs.reduce((a, m) => a + wageOf(m), 0);
+    if (s.gold >= wages) { s.gold -= wages; s.wagesPaid = true; if (wages) pushLog(s, `임금 ${wages}금을 지급했다.`, 'info'); }
+    else {
+      s.wagesPaid = false;
+      const paid = Math.max(0, s.gold); s.gold -= paid;
+      warn(s, `임금을 못 줬다 (${wages - paid}금 부족). 충성이 떨어진다.`);
+      s.mercs.forEach(m => { m.loyalty = clamp(m.loyalty - 8 * (1 + traitSum(m, 'wageSens')), 0, 100); setExpr(m, 'hungry', s, DAY); });
+    }
+    s.gold = Math.max(s.gold, -200);
+    // 나이, 이탈, 은퇴
+    const R = rnd(s);
+    s.mercs.slice().forEach(m => {
+      m.age++;
+      if (m.status === 'away') return;
+      if (m.loyalty <= 5) { retire(s, m.id, '떠나'); return; }
+      if (s.wagesPaid) m.loyalty = clamp(m.loyalty + 1, 0, 100);
+      if ((m.age > 55 && R.chance((m.age - 55) / 160)) || (m.injuryCount >= 4 && R.chance(.12))) retire(s, m.id, '은퇴');
+    });
+    refreshBoard(s);
+    refreshCands(s);
+    if (s.mercs.length < 2 && s.gold < 40 && !s.cands.some(c => c.free)) {
+      const m = makeMerc(s, R, { level: 1 }); m.status = 'cand';
+      s.cands.push({ m, cost: 0, free: true });
+      pushLog(s, `떠돌이 ${m.name}이(가) 길드 문을 두드렸다. 공짜로 일하겠다고 한다.`, 'good');
+    }
+    if (s.settings.mode === 'full') s.stats.delegDays++;
+    if (s.mercs.some(m => m.status === 'injured')) warn(s, '부상자가 있다. 의무실을 키우면 빨리 낫는다.');
+    checkAch(s);
+  }
+
+  // ---------- 위임 ----------
+  function riskTarget(s) { return .85 + (1 - s.settings.risk / 100) * .55; } // 위험 허용도가 낮을수록 높은 예상치를 요구
+  function idleMercs(s) { return s.mercs.filter(m => m.status === 'idle' && m.hp >= stats(m, s).hp * s.settings.restPct / 100); }
+  function combos(arr, k) {
+    const out = [];
+    (function rec(start, cur) {
+      if (cur.length === k) { out.push(cur.slice()); return; }
+      for (let i = start; i < arr.length; i++) { cur.push(arr[i]); rec(i + 1, cur); cur.pop(); }
+    })(0, []);
+    return out;
+  }
+  // 이 의뢰에 가장 알맞은 편성: 목표 예상치를 넘는 가장 작은 파티, 없으면 가장 좋은 파티
+  function bestParty(s, q, pool, target) {
+    pool = (pool || idleMercs(s)).slice().sort((a, b) => b.level - a.level).slice(0, 10);
+    let best = null, bestMeet = null;
+    for (let k = q.min; k <= Math.min(q.max, pool.length); k++) {
+      for (const c of combos(pool, k)) {
+        const ids = c.map(m => m.id), e = estimate(s, q, ids);
+        if (!best || e.ratio > best.e.ratio) best = { ids, e };
+        if (e.ratio >= target) {
+          // 같은 목표를 넘는 파티 중, 평균 레벨이 낮은 쪽을 우선(경험치 분배) 하되 예상치가 높은 쪽을 약간 선호
+          const lvl = c.reduce((a, m) => a + m.level, 0) / c.length;
+          const sc = -k * 2 - lvl * .15 + e.ratio * .5;
+          if (!bestMeet || sc > bestMeet.sc) bestMeet = { ids, e, sc };
+        }
+      }
+    }
+    return bestMeet ? { ids: bestMeet.ids, e: bestMeet.e, meets: true } : best ? { ids: best.ids, e: best.e, meets: false } : null;
+  }
+  function questValue(q) { return (q.gold + q.rep * 3 + q.mats * 2) / q.dur; }
+
+  function autopilot(s) {
+    const mode = s.settings.mode;
+    // 쉬어야 할 용병은 자동 휴식 상태 (idle 유지, 선택에서 제외됨)
+    s.mercs.forEach(m => { if (m.status === 'idle') m.status = hpLow(s, m) ? 'resting' : 'idle'; else if (m.status === 'resting' && !hpLow(s, m, 1.12)) m.status = 'idle'; });
+    // 훈련: 쉬는 용병 중 파견되지 않은 쪽
+    const slots = s.fac.yard + 1;
+    let used = s.mercs.filter(m => m.training).length;
+    s.mercs.filter(m => (m.status === 'idle' || m.status === 'resting') && !m.training).forEach(m => { if (used < slots && m.level < LEVEL_CAP) { m.training = true; used++; } });
+    if (mode !== 'full') return;
+    s._auto = true;
+    // 파견
+    let guard = 0;
+    while (guard++ < 4) {
+      const idle = idleMercs(s);
+      if (idle.length < 2) break;
+      const target = riskTarget(s);
+      let pick = null;
+      s.board.forEach(q => {
+        const bp = bestParty(s, q, idle, target);
+        if (!bp || !bp.meets) return;
+        const val = questValue(q) * (1 + (q.rank + 1) * .06);
+        if (!pick || val > pick.val) pick = { q, bp, val };
+      });
+      if (!pick) break;
+      // 훈련 중인 용병도 파견 가능하므로 훈련 해제
+      const r = dispatch(s, pick.q.id, pick.bp.ids);
+      if (!r.ok) break;
+    }
+    // 투자
+    const budgetLeft = () => Math.max(0, s.settings.budget - s.stats.spentToday);
+    const reserve = s.settings.reserve + s.mercs.reduce((a, m) => a + wageOf(m), 0) * 2;
+    // 고용: 정원 여유가 있고 부족한 역할 보충
+    if (s.mercs.length < rosterCap(s) && s.mercs.length < 10) {
+      const need = roleNeed(s);
+      const choices = s.cands.map(c => ({ c, sc: candScore(s, c, need) })).sort((a, b) => b.sc - a.sc);
+      const top = choices[0];
+      if (top && top.sc > 0 && (top.c.cost === 0 || (s.gold - top.c.cost >= reserve && budgetLeft() >= top.c.cost))) hire(s, top.c.m.id);
+    }
+    // 시설: 병목에 맞게
+    const order = facPriority(s);
+    for (const f of order) {
+      const c = facCost(s, f);
+      if (s.fac[f] >= FACILITIES[f].max) continue;
+      if (s.gold - c.gold >= reserve && budgetLeft() >= c.gold && s.mats >= c.mats) { upgradeFacility(s, f); break; }
+    }
+    // 장비
+    const sorted = s.mercs.slice().sort((a, b) => a.gear - b.gear);
+    for (const m of sorted) {
+      if (m.gear >= s.fac.smithy) continue;
+      const c = gearCost(m);
+      if (s.gold - c.gold >= reserve && budgetLeft() >= c.gold && s.mats >= c.mats) { upgradeGear(s, m.id); break; }
+    }
+    // 스킬: 자동 학습
+    s.mercs.forEach(m => {
+      for (let i = 0; i < 6 && m.sp > 0; i++) learnSkill(s, m.id, i);
+    });
+    s._auto = false;
+  }
+  function hpLow(s, m, k) { return m.hp < stats(m, s).hp * (s.settings.restPct / 100) * (k || 1); }
+  function roleNeed(s) {
+    const cnt = { front: 0, heal: 0, scout: 0, back: 0, support: 0 };
+    s.mercs.forEach(m => { cnt[JOBS[m.job].role]++; });
+    return cnt;
+  }
+  function candScore(s, c, cnt) {
+    const m = c.m, role = JOBS[m.job].role;
+    let sc = m.level * .5 + (m.inherit ? 2 : 0);
+    if (role === 'front' && cnt.front < 2) sc += 6;
+    if (role === 'heal' && cnt.heal < 1) sc += 6;
+    if (role === 'scout' && cnt.scout < 1) sc += 5;
+    if (cnt[role] >= 3) sc -= 4;
+    if (s.codex.jobs[m.job] == null) sc += 1.5;
+    return sc - c.cost / 60;
+  }
+  function facPriority(s) {
+    const o = [];
+    if (s.mercs.length >= rosterCap(s) - 0) o.push('dorm');
+    if (s.fac.clinic < 1) o.push('clinic');
+    if (s.fac.smithy < 1) o.push('smithy');
+    if (s.mats >= matCap(s) * .85) o.push('store');
+    o.push('yard', 'tavern', 'clinic', 'smithy', 'dorm', 'store');
+    return o;
+  }
+
+  // ---------- 저장 ----------
+  function serialize(s) {
+    const c = JSON.parse(JSON.stringify(s, (k, v) => (k === 'fxq' ? undefined : v)));
+    c.fxq = [];
+    return JSON.stringify(c);
+  }
+  function load(str) {
+    const o = JSON.parse(str);
+    if (!o || o.v !== SAVE_VER) throw new Error('버전이 다른 저장 데이터');
+    o.fxq = [];
+    o.legacyScore = o.legacyScore || 0;
+    return o;
+  }
+
+  const api = { rng, hash, newGame, tick, stats, estimate, riskLabel, resolve, dispatch, hire, retire, upgradeFacility, learnSkill, upgradeGear, setTraining,
+    bestParty, idleMercs, mercById, expressionOf, xpNeed, wageOf, hireCost, gearCost, rosterCap, matCap, facCost, boardCap, candCap, skillBonus, serialize, load, tierOf,
+    refreshBoard, refreshCands, autopilot, canDispatch, riskTarget, expDuration, partyMembers, DAY, HOUR, LEVEL_CAP, checkAch, setExpr, pushLog };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMSim = api;
+})(typeof window !== 'undefined' ? window : globalThis);
