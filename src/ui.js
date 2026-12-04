@@ -74,6 +74,7 @@
   const DOOR = { x: 176, y: 44 }, BOARD = { x: 96, y: 76 };
   const YARD = [[262, 120], [310, 120], [262, 164], [310, 164]], BEDS = [[22, 150], [64, 150], [22, 192], [64, 192], [106, 150], [106, 192]];
   function buildHall() {
+    const lights2 = [];
     const c = new P.Canvas(HW, HH);
     const tile = (kind, v, mask) => W.drawTile(kind, 'cave', v || 0, mask == null ? 255 : mask, 0);
     for (let ty = 0; ty < 14; ty++) for (let tx = 0; tx < 24; tx++) {
@@ -83,8 +84,9 @@
     for (let x = 0; x < HW; x++) { c.px[(63) * HW + x] = 0x15110c; c.px[(62) * HW + x] = 0x241d12; }
     // 바닥 구역: 러그(침상), 훈련장 바닥
     const rug = (x, y, w, h, a, b) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const edge = i < 2 || j < 2 || i >= w - 2 || j >= h - 2; c.px[(y + j) * HW + x + i] = edge ? a : ((i + j) % 6 < 1 ? b : (i * j) % 5 === 0 ? 0x2a1c14 : 0x3a2418); } };
-    BEDS.forEach(([x, y]) => { rug(x - 10, y + 14, 40, 20, 0x8a6a2a, 0x5a3a20); });
-    YARD.forEach(([x, y]) => { for (let j = 0; j < 34; j++) for (let i = 0; i < 40; i++) { const e = i < 1 || j < 1 || i > 38 || j > 32; if (e) c.px[(y + 8 + j) * HW + x - 6 + i] = 0x3a3220; else if ((i + j) % 8 === 0) c.px[(y + 8 + j) * HW + x - 6 + i] = 0x5a4a30; } });
+    const fl = (G && G.fac) || {}; const nBed = Math.min(BEDS.length, 1 + (fl.dorm || 1)), nYard = Math.min(YARD.length, 1 + Math.ceil((fl.yard || 1) / 2));
+    BEDS.slice(0, nBed).forEach(([x, y]) => { rug(x - 10, y + 14, 40, 20, 0x8a6a2a, 0x5a3a20); });
+    YARD.slice(0, nYard).forEach(([x, y]) => { for (let j = 0; j < 34; j++) for (let i = 0; i < 40; i++) { const e = i < 1 || j < 1 || i > 38 || j > 32; if (e) c.px[(y + 8 + j) * HW + x - 6 + i] = 0x3a3220; else if ((i + j) % 8 === 0) c.px[(y + 8 + j) * HW + x - 6 + i] = 0x5a4a30; } });
     const prop = (n, x, y, v) => stamp(c, W.drawProp(n, 'cave', v || 0, 0), x, y);
     // 벽 장식
     for (let i = 0; i < 6; i++) prop('torch', 24 + i * 64 + 16, 30, 0);
@@ -92,21 +94,32 @@
     prop('stairs', 340, 46); prop('barrel', 18, 66); prop('barrel', 34, 66); prop('crate', 352, 66); prop('crate', 368, 66);
     for (let i = 0; i < 4; i++) prop('sign', BOARD.x - 24 + i * 16, BOARD.y - 10, 0);
     prop('chest', 200, 70); prop('well', 220, 68);
-    for (let j = 0; j < 3; j++) prop('crate', 6 + j * 16, 100);
+    const nCrate = 3 + (fl.store || 1) * 2; for (let j = 0; j < nCrate; j++) prop('crate', 6 + (j % 5) * 16, 100 - Math.floor(j / 5) * 16);
+    const px = (x, y, v) => { if (x >= 0 && x < HW && y >= 0 && y < HH) c.px[y * HW + x] = v; }, box = (x, y, w, h, v) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) px(x + i, y + j, v); };
+    // 길드 등급: 벽에 걸린 깃발
+    const tier = (G && G.tier) || 0; for (let i = 0; i < Math.min(5, tier + 1); i++) { const bx = 76 + i * 20 + (i >= 2 ? 24 : 0) + (i >= 3 ? 12 : 0); if (bx > 150 && bx < 200) continue; box(bx, 14, 9, 20, 0x7a1f1f); box(bx, 14, 9, 2, 0xd8b04a); box(bx + 3, 18, 3, 8, 0xd8b04a); for (let k = 0; k < 4; k++) box(bx + k * 2 + (k > 1 ? 1 : 0), 34 + (k % 2), 2, 3 - (k % 2), 0x7a1f1f); }
+    // 대장간: 모루와 화덕
+    if (fl.smithy) { box(262, 82, 22, 14, 0x3a2f2a); box(264, 80, 18, 3, 0x5a4a40); box(266, 76, 14, 4, 0x201814); box(268, 84, 14, 10, 0x180e0a); box(270, 86, 10, 6, 0xd8742a); box(272, 87, 6, 3, 0xf0c866); box(292, 90, 14, 4, 0x6a6a74); box(294, 86, 10, 4, 0x8a8a96); box(296, 84, 6, 2, 0x8a8a96); box(297, 94, 4, 5, 0x4a4a54); lights2.push({ x: 275, y: 88, r: 26, i: .8, flicker: .4 }); }
+    // 의무실: 침상 위 십자 표시
+    if (fl.clinic) BEDS.slice(0, nBed).forEach(([x, y]) => { box(x + 24, y + 18, 3, 9, 0xe8e4dc); box(x + 21, y + 21, 9, 3, 0xe8e4dc); box(x + 25, y + 19, 1, 7, 0xc03a3a); box(x + 22, y + 22, 7, 1, 0xc03a3a); });
+    // 주점: 탁자와 의자
+    for (let t = 0; t < Math.min(4, fl.tavern || 0); t++) { const tx = 150 + t * 30; box(tx, 196, 18, 9, 0x6a4524); box(tx, 196, 18, 2, 0x8a6030); box(tx + 2, 205, 3, 5, 0x4a2f18); box(tx + 13, 205, 3, 5, 0x4a2f18); box(tx + 6, 192, 6, 3, 0xd8b04a); }
     for (let i = 0; i < c.px.length; i++) { const v = c.px[i]; if (v < 0) continue; const r = Math.min(255, (v >> 16 & 255) * 1.12), g = (v >> 8 & 255) * .98, b = (v & 255) * .7; c.px[i] = (r << 16) | (g << 8) | b; }
     base = c;
-    lights = []; emitters = [];
+    lights = lights2.slice(); emitters = []; if (fl.smithy) { const fe = new T.Light.Emitter('fire', 275, 90, 5); emitters.push(fe); }
     for (let i = 0; i < 6; i++) { lights.push({ x: 24 + i * 64 + 24, y: 40, r: 56, i: 1.0, flicker: .3 }); const e = new T.Light.Emitter('fire', 24 + i * 64 + 24, 42, 11 + i); emitters.push(e); }
   }
 
   const ghosts = new Map(), wasAway = new Set(); // 출정 장면: 문으로 걸어 나가는 용병
   const hallM = new Map(); window.__gm = { hallM, ghosts }; // merc id -> {x,y,tx,ty,t,anim,fr,ft,mode}
   function homeOf(m, idx) {
-    if (m.training) { const k = idx % YARD.length; return { x: YARD[k][0] + 4, y: YARD[k][1] - 6, anim: 'attack', mode: 'train' }; }
-    if (m.status === 'injured' || m.status === 'resting') { const k = idx % BEDS.length; return { x: BEDS[k][0] + 2, y: BEDS[k][1] + 4, anim: 'rest', mode: 'rest' }; }
+    if (m.training) { const k = idx % Math.min(YARD.length, 1 + Math.ceil((G.fac.yard || 1) / 2)); return { x: YARD[k][0] + 4, y: YARD[k][1] - 6, anim: 'attack', mode: 'train' }; }
+    if (m.status === 'injured' || m.status === 'resting') { const k = idx % Math.min(BEDS.length, 1 + (G.fac.dorm || 1)); return { x: BEDS[k][0] + 2, y: BEDS[k][1] + 4, anim: 'rest', mode: 'rest' }; }
     return null;
   }
+  let hallSig = '';
   function updateHall(dt) {
+    const sig = JSON.stringify(G.fac) + G.tier; if (sig !== hallSig) { hallSig = sig; buildHall(); }
     const alive = new Set(); let h0 = null;
     G.mercs.forEach((m, idx) => {
       if (m.status === 'away') return; alive.add(m.id);
