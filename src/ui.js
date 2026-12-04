@@ -274,7 +274,7 @@
   function refreshTop() {
     $('#r-gold').textContent = Math.floor(G.gold); $('#r-mats').textContent = G.mats + '/' + S.matCap(G);
     $('#r-rep').textContent = G.rep; $('#r-tier').textContent = TIERS[G.tier].name;
-    $('#r-day').textContent = (G.day + 1) + '일'; const mi = Math.floor(G.t % 1440); $('#r-time').textContent = String(Math.floor(mi / 60)).padStart(2, '0') + ':' + String(mi % 60).padStart(2, '0');
+    $('#r-day').textContent = S.SEASONS[S.seasonOf(G)] + ' ' + (G.day + 1) + '일'; const mi = Math.floor(G.t % 1440); $('#r-time').textContent = String(Math.floor(mi / 60)).padStart(2, '0') + ':' + String(mi % 60).padStart(2, '0');
     $('#b-pause').textContent = running ? '||' : '>'; $('#b-speed').textContent = 'x' + speed; $('#b-sound').textContent = soundOn ? '소리' : '무음';
     const nb = $('[data-n=quest]'); if (nb) nb.textContent = G.board.length ? ' ' + G.board.length : '';
     const nm = $('[data-n=merc]'); if (nm) nm.textContent = ' ' + G.mercs.length;
@@ -366,6 +366,9 @@
     p.appendChild(el('div', 'card s', '완전 위임이면 길드가 필요한 시설을 알아서 올린다 (하루 예산 안에서).'));
   }
   function panelLog(p) {
+    { const rk = S.guildRank(G), rows = [{ n: '우리 길드', r: G.rep, me: 1 }].concat((G.rivals || []).map((r) => ({ n: r.name, r: r.rep }))).sort((a, b) => b.r - a.r);
+      const c = el('div', 'card'); c.innerHTML = `<div class="spread"><b>길드 순위: ${rk}위</b><span class="s">${S.SEASONS[S.seasonOf(G)]} · 계절 의뢰 보수 +40%</span></div>` + rows.map((x, i) => `<div class="s" style="color:${x.me ? 'var(--acc2)' : 'var(--dim)'}">${i + 1}. ${esc(x.n)} · 평판 ${Math.floor(x.r)}</div>`).join('') + '<div class="s" style="margin-top:4px">1위일 때 의뢰 보수 +5%. 평판이 비슷한 경쟁 길드는 게시판의 의뢰를 가로채 간다.</div>';
+      const rg = el('div', 's'); rg.style.marginTop = '4px'; rg.innerHTML = '지역 신뢰: ' + Object.keys(REGIONS).filter((k) => REGIONS[k].tier <= G.tier).map((k) => `${REGIONS[k].name} Lv${S.regLevel(G, k)}`).join(' · ') + ' (레벨당 보수 +4%)'; c.appendChild(rg); p.appendChild(c); }
     p.appendChild(el('h2', '', '길드 일지'));
     G.log.slice(-60).reverse().forEach((l) => { const d = Math.floor(l.t / 1440) + 1, mi = Math.floor(l.t % 1440); p.appendChild(el('div', 'logl ' + l.kind, `<i>${d}일 ${String(Math.floor(mi / 60)).padStart(2, '0')}:${String(mi % 60).padStart(2, '0')}</i>${esc(l.msg)}`)); });
     p.appendChild(el('h2', '', `업적 ${Object.keys(G.ach).length}/${ACHIEVEMENTS.length}`));
