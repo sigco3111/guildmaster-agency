@@ -44,7 +44,7 @@
 
   // ---------- 선명한 출력 (정수 배율 + 고해상도 글자) ----------
   const DPR = () => window.devicePixelRatio || 1;
-  function fitK(availCss, w) { const dpr = DPR(); const k = Math.max(1, Math.round(availCss * dpr / w)); return { k, css: Math.min(availCss, w * k / dpr) }; }
+  function fitK(availCss, w) { const dpr = DPR(); const dev = Math.max(w, Math.round(availCss * dpr)); return { k: dev / w, dev, css: dev / dpr }; }
   function labelFont() { return (11 * Math.max(1, Math.round(DPR()))) + 'px Galmuri11, Galmuri9, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif'; }
   function drawLabel(ctx, text, x, y, k, color) {
     const dpr = DPR(); ctx.font = labelFont(); ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
@@ -54,18 +54,18 @@
   function presentLow(low, lowCv, cv, k) {
     if (lowCv._ctx == null) lowCv._ctx = lowCv.getContext('2d');
     lowCv._ctx.putImageData(new ImageData(P.toRGBA(low), low.w, low.h), 0, 0);
-    const c2 = cv._ctx || (cv._ctx = cv.getContext('2d')); c2.imageSmoothingEnabled = false; c2.clearRect(0, 0, cv.width, cv.height); c2.drawImage(lowCv, 0, 0, low.w * k, low.h * k); return c2;
+    const c2 = cv._ctx || (cv._ctx = cv.getContext('2d')); c2.imageSmoothingEnabled = false; c2.clearRect(0, 0, cv.width, cv.height); c2.drawImage(lowCv, 0, 0, cv.width, cv.height); return c2;
   }
   const mkLow = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
   let stageK = 1;
   function layoutStage() {
-    const avail = Math.min(560, document.documentElement.clientWidth); const f = fitK(avail, 384);
+    const avail = Math.min(720, document.documentElement.clientWidth); const f = fitK(avail, 384);
     if (f.k !== stageK || !hallCv._laid) {
-      stageK = f.k; hallCv._laid = true; hallCv.width = 384 * f.k; hallCv.height = 224 * f.k; fxCv.width = 384 * f.k; fxCv.height = 224 * f.k;
+      stageK = f.k; hallCv._laid = true; hallCv.width = f.dev; hallCv.height = Math.round(f.dev * 224 / 384); fxCv.width = hallCv.width; fxCv.height = hallCv.height;
       $('#stage').style.width = f.css + 'px'; $('#stage').style.margin = '0 auto'; hallCv._ctx = null; fxCv._ctx = null;
     }
   }
-  window.addEventListener('resize', () => { hallCv._laid = false; });
+  window.addEventListener('resize', () => { hallCv._laid = false; mapK = 0; });
   // ---------- 길드 홀 ----------
   const HW = 384, HH = 224, hallCv = $('#hall'), fxCv = $('#fxc'), hallLow = mkLow(384, 224), fxLow = mkLow(384, 224);
   let base = null, lights = [], emitters = [];
@@ -154,7 +154,7 @@
       }
       const out = new Uint8ClampedArray(HW * HH * 4); FX.composite(fr, out, null);
       const fl = fxLow.getContext('2d'); fl.putImageData(new ImageData(out, HW, HH), 0, 0);
-      const fc = fxCv._ctx || (fxCv._ctx = fxCv.getContext('2d')); fc.imageSmoothingEnabled = false; fc.clearRect(0, 0, fxCv.width, fxCv.height); fc.drawImage(fxLow, 0, 0, HW * stageK, HH * stageK);
+      const fc = fxCv._ctx || (fxCv._ctx = fxCv.getContext('2d')); fc.imageSmoothingEnabled = false; fc.clearRect(0, 0, fxCv.width, fxCv.height); fc.drawImage(fxLow, 0, 0, fxCv.width, fxCv.height);
     } else if (fxCv._dirty) { (fxCv._ctx || (fxCv._ctx = fxCv.getContext('2d'))).clearRect(0, 0, fxCv.width, fxCv.height); }
     fxCv._dirty = fxList.length > 0;
   }
@@ -214,18 +214,22 @@
 
   // ---------- 메인 루프 ----------
   let last = performance.now(), acc = 0, uiAcc = 0, saveAcc = 0;
+  let errCount = 0, wasRunning = false;
+  const guard = (name, fn) => { try { fn(); } catch (e) { errCount++; console.error('[gm]', name, e); if (errCount < 4) toast('오류를 피해 계속한다 (' + name + ')', 'warn'); if (name === 'fx') fxList.length = 0; } };
   function frame(now) {
+    requestAnimationFrame(frame); // 먼저 다음 프레임을 예약: 어느 한 부분이 실패해도 루프가 끊기지 않는다
     const dt = Math.min(.1, (now - last) / 1000); last = now;
-    if (G) {
-      if (running) {
-        acc += dt * 6 * speed; // 1초 = 6분(게임 내)
-        let guard = 0; while (acc >= 1 && guard++ < 80) { const step = Math.min(acc, 10); S.tick(G, step); acc -= step; }
-        saveAcc += dt; if (saveAcc > 8) { saveAcc = 0; save(); }
-      }
-      mapT += dt; drawMap(); updateHall(running ? dt : 0); drainFx(); renderHall(running ? dt : dt * .0);
-      uiAcc += dt; if (uiAcc > 1 && !pointerDown && !ui.modal) { uiAcc = 0; refresh(); }
+    if (!G) return;
+    if (running) {
+      acc += dt * 6 * speed; // 1초 = 6분(게임 내)
+      guard('sim', () => { let g = 0; while (acc >= 1 && g++ < 80) { const step = Math.min(acc, 10); S.tick(G, step); acc -= step; } });
+      if (acc > 200) acc = 0;
+      saveAcc += dt; if (saveAcc > 8) { saveAcc = 0; guard('save', save); }
     }
-    requestAnimationFrame(frame);
+    guard('map', () => { mapT += dt; drawMap(); });
+    guard('hall', () => { updateHall(running ? dt : 0); renderHall(running ? dt : 0); });
+    guard('fx', drainFx);
+    uiAcc += dt; if (uiAcc > 1 && !pointerDown && !ui.modal) { uiAcc = 0; guard('ui', refresh); }
   }
 
   // ---------- UI ----------
@@ -446,8 +450,8 @@ MIT License. Copyright (c) 2026 sigco3111.
   function mapAfter() { }
   function drawMap() {
     const cv = ui.mapCv; if (!cv || tab !== 'map' || !cv.isConnected) return; const e = G.exps.find((x) => x.id === ui.watch); if (!e) return;
-    const f = fitK(Math.min(560, document.documentElement.clientWidth) - 16, MW * 16);
-    if (f.k !== mapK) { mapK = f.k; cv.width = MW * 16 * f.k; cv.height = MH * 16 * f.k; cv._ctx = null; cv.style.width = f.css + 'px'; cv.style.height = (f.css * MH / MW) + 'px'; }
+    const f = fitK(Math.min(720, document.documentElement.clientWidth) - 16, MW * 16);
+    if (f.k !== mapK) { mapK = f.k; cv.width = f.dev; cv.height = Math.round(f.dev * MH / MW); cv._ctx = null; cv.style.width = f.css + 'px'; cv.style.height = (cv.height / DPR()) + 'px'; }
     const mc = mapFor(e); const fr = mc.frames[Math.floor(mapT * 2) % 2];
     const pr = Math.min(1, Math.max(0, (G.t - e.start) / Math.max(1, e.end - e.start))); const pos = pr * (mc.path.length - 1); const i0 = Math.floor(pos), fq = pos - i0;
     const a = mc.path[i0], b = mc.path[Math.min(mc.path.length - 1, i0 + 1)];
@@ -502,7 +506,7 @@ MIT License. Copyright (c) 2026 sigco3111.
     let best = null, bd = 1e9; hallM.forEach((h, id) => { const d = Math.hypot(x - h.x, y - (h.y - 14)); if (d < 18 && d < bd) { bd = d; best = id; } });
     if (best) mercModal(best);
   });
-  window.addEventListener('visibilitychange', () => { if (document.hidden && G) { running = false; save(); refreshTop(); } });
+  window.addEventListener('visibilitychange', () => { if (!G) return; if (document.hidden) { wasRunning = running; running = false; save(); } else { last = performance.now(); acc = 0; if (wasRunning) running = true; } refreshTop(); });
   window.addEventListener('pagehide', () => { if (G) save(); });
 
   // ---------- 시작 ----------
@@ -519,6 +523,7 @@ MIT License. Copyright (c) 2026 sigco3111.
     if (/exp/.test(location.hash)) { const q = G.board[0], bp = S.bestParty(G, q, S.idleMercs(G), 0); if (bp) { const r = S.dispatch(G, q.id, bp.ids); if (r.ok) ui.watch = r.exp.id; } }
     running = /run/.test(location.hash); $('#title').hidden = true; buildTabs(); refresh(); return true;
   }
+  window.__errs = []; window.addEventListener('error', (e) => { window.__errs.push(String(e.message) + '@' + e.lineno); if (/debug/.test(location.hash)) document.title = 'ERR ' + window.__errs.slice(-3).join(' | '); });
   buildHall();
   (async () => { try { await T.Text.loadFont(window.GALMURI9_B64); fontReady = true; } catch (e) { console.warn('font', e); } if (!demoStart()) startTitle(); })();
   if (/debug/.test(location.hash)) { let n = 0; new MutationObserver((m) => { n += m.length; document.title = 'mut=' + n + ' map=' + (ui.mapCv && ui.mapCv.isConnected); }).observe($('#panel'), { childList: true, subtree: true }); }

@@ -211,6 +211,13 @@
       if (s.board.some(o => o.title === q.title)) continue;
       s.board.push(q);
     }
+    // 초보 길드도 시작할 수 있게 쉬운 의뢰를 항상 2건은 둔다
+    let easy = s.board.filter(q => q.rank === 0).length, g2 = 0;
+    while (easy < 2 && g2++ < 30) {
+      const q = genQuest(s, R); if (q.rank !== 0 || s.board.some(o => o.title === q.title)) continue;
+      if (s.board.length >= cap) { let hi = 0; s.board.forEach((o, i) => { if (o.rank > s.board[hi].rank) hi = i; }); s.board.splice(hi, 1); }
+      s.board.push(q); easy++;
+    }
   }
   function candCap(s) { return Math.min(5, 2 + s.fac.tavern); }
   function refreshCands(s) {
@@ -426,7 +433,7 @@
     members.forEach(m => { m.status = 'away'; m.expId = exp.id; m.training = false; });
     if ((s.intel[q.region] || 0) > 0) s.intel[q.region]--;
     s.exps.push(exp);
-    s.stats.dispatched++;
+    s.stats.dispatched++; s.lastDispatchT = s.t;
     s.codex.regions[q.region] = true;
     s.codex.types[q.type] = (s.codex.types[q.type] || 0);
     pushLog(s, `「${q.title}」 출정: ${members.map(m => m.name).join(', ')}`, 'go');
@@ -623,8 +630,24 @@
         e.lastEvent = ev;
         if (ev.kind !== 'depart' && ev.kind !== 'return') fx(s, { kind: 'event', exp: e.id, ev: ev.kind, fx: ev.fx });
       }
-      if (s.t >= e.end) finishExp(s, e);
+      if (s.t >= e.end) {
+        try { finishExp(s, e); }
+        catch (err) { // 안전장치: 정산 중 오류가 나도 원정이 남아 게임이 멈추지 않게 한다
+          s.exps = s.exps.filter(x => x !== e);
+          partyMembers(s, e.ids).forEach(m => { if (m.status === 'away') { m.status = 'idle'; m.expId = 0; } });
+          pushLog(s, `「${e.quest.title}」 정산에 문제가 있어 파티를 불러들였다.`, 'warn');
+        }
+      }
     });
+    // 안전장치: 끝났어야 할 원정이 남아 있으면 강제로 정리한다
+    s.exps.slice().forEach(e => {
+      if (s.t > e.end + 30 || !e.ids.some(id => mercById(s, id))) {
+        s.exps = s.exps.filter(x => x !== e);
+        partyMembers(s, e.ids).forEach(m => { if (m.status === 'away') { m.status = 'idle'; m.expId = 0; } });
+        pushLog(s, `「${e.quest.title}」 파티가 길을 잃어 되돌아왔다.`, 'warn');
+      }
+    });
+    if (Math.floor(s.t / 240) !== Math.floor((s.t - dt) / 240)) refreshBoard(s); // 4시간마다 의뢰판 보충
     // 하루 경계
     const day = Math.floor(s.t / DAY);
     while (s.day < day) { s.day++; newDay(s); }
@@ -710,7 +733,9 @@
     while (guard++ < 4) {
       const idle = idleMercs(s);
       if (idle.length < 2) break;
-      const target = riskTarget(s);
+      // 오래 놀면 기준을 조금씩 낮춘다: 위임이 멈춘 것처럼 보이지 않게
+      const waited = s.t - (s.lastDispatchT || 0);
+      const target = Math.max(.8, riskTarget(s) - Math.min(.3, waited / 600 * .3));
       let pick = null;
       s.board.forEach(q => {
         const bp = bestParty(s, q, idle, target);
