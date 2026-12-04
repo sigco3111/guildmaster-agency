@@ -6,7 +6,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const SAVE = 'gm-agency-save-v1', BACKUP = 'gm-agency-backup-v1', PREF = 'gm-agency-pref-v1';
+  const SEEN = 'gm-agency-seen-v1', SAVE = 'gm-agency-save-v1', BACKUP = 'gm-agency-backup-v1', PREF = 'gm-agency-pref-v1';
   let G = null, running = false, speed = 1, soundOn = true, tab = 'quest', pointerDown = false;
   const ui = { selMerc: null };
   { let rd = null; // 팝업 안을 다시 그려도 스크롤 위치를 유지한다
@@ -239,14 +239,14 @@
   }
 
   // ---------- 저장 ----------
-  function save() { try { localStorage.setItem(SAVE, S.serialize(G)); return true; } catch (e) { toast('저장 실패: 저장소가 가득 찼다', 'bad'); return false; } }
+  function save() { try { localStorage.setItem(SAVE, S.serialize(G)); localStorage.setItem(SEEN, String(Date.now())); return true; } catch (e) { toast('저장 실패: 저장소가 가득 찼다', 'bad'); return false; } }
   function loadSave() { try { const s = localStorage.getItem(SAVE); if (!s) return null; return S.load(s); } catch (e) { return null; } }
   function backup() { try { const s = localStorage.getItem(SAVE); if (s) localStorage.setItem(BACKUP, s); } catch (e) { } }
   function newGame() { backup(); G = S.newGame(Math.floor(Math.random() * 1e9)); ui.lastLog = null; hallM.clear(); mcache.clear(); spCache.clear(); save(); }
 
   // ---------- 메인 루프 ----------
   let last = performance.now(), acc = 0, uiAcc = 0, saveAcc = 0;
-  let errCount = 0, wasRunning = false;
+  let errCount = 0, wasRunning = false, hiddenAt = 0;
   const guard = (name, fn) => { try { fn(); } catch (e) { errCount++; console.error('[gm]', name, e); if (errCount < 4) toast('오류를 피해 계속한다 (' + name + ')', 'warn'); if (name === 'fx') fxList.length = 0; } };
   function frame(now) {
     requestAnimationFrame(frame); // 먼저 다음 프레임을 예약: 어느 한 부분이 실패해도 루프가 끊기지 않는다
@@ -374,6 +374,19 @@
     slider('budget', '하루 투자 예산', 0, 1500, 20, (v) => v + '금');
     slider('restPct', '이 체력 아래면 쉰다', 20, 90, 5, (v) => v + '%');
     slider('reserve', '남겨둘 금', 0, 800, 10, (v) => v + '금');
+    const ru = st.rules;
+    p.appendChild(el('h2', '', '위임 규칙'));
+    p.appendChild(el('div', 's', '완전 위임일 때 길드장이 따르는 기준. 자리를 비운 사이에도 이대로 움직인다.'));
+    const fseg = el('div', 'seg'); [['bal', '균형'], ['gold', '금 우선'], ['rep', '평판 우선'], ['mats', '재료 우선']].forEach(([k, n]) => { const b = el('button', ru.focus === k ? 'on' : '', n); b.dataset.act = 'focus'; b.dataset.v = k; fseg.appendChild(b); });
+    p.appendChild(fseg);
+    const rslider = (key, label, min, max, step, fmt) => { const w = el('div'); w.innerHTML = `<label class="set">${label}: <b id="rv-${key}" style="color:var(--acc2)">${fmt(ru[key])}</b></label><input type="range" data-rule="${key}" min="${min}" max="${max}" step="${step}" value="${ru[key]}">`; p.appendChild(w); };
+    rslider('maxRank', '보내는 의뢰 최고 등급', 0, 5, 1, (v) => RANKS[v] + '등급까지');
+    rslider('minGold', '이 보수 미만 의뢰는 거른다', 0, 400, 10, (v) => v + '금');
+    const tg = el('div', 'row'); tg.style.flexWrap = 'wrap'; tg.style.marginTop = '6px';
+    [['hire', '용병 영입'], ['fac', '시설 증축'], ['gear', '장비 강화'], ['skill', '스킬 학습']].forEach(([k, n]) => { const b = el('button', 'g' + (ru[k] ? ' pri' : ''), n + (ru[k] ? ' 맡김' : ' 직접')); b.dataset.act = 'rtog'; b.dataset.v = k; tg.appendChild(b); });
+    p.appendChild(tg);
+    const stay = G.mercs.filter((m) => m.stance === 'stay');
+    p.appendChild(el('div', 's', stay.length ? '대기 지정(자동 출정 제외): ' + stay.map((m) => esc(m.name)).join(', ') : '용병 상세에서 특정 용병을 자동 출정에서 뺄 수 있다.'));
     p.appendChild(el('h2', '', '게임'));
     const r = el('div', 'row'); [['b-save', '지금 저장', 'save'], ['b-exp', '백업 내보내기', 'export'], ['b-imp', '불러오기', 'import']].forEach(([id, n, a]) => { const b = el('button', 'g', n); b.dataset.act = a; r.appendChild(b); }); p.appendChild(r);
     const r2 = el('div', 'row'); r2.style.marginTop = '6px';
@@ -446,6 +459,7 @@
       const bg = el('button', 'g', `장비 강화 ${gc.gold}금${gc.mats ? '+재료' + gc.mats : ''}`); bg.dataset.act = 'gear'; if (m2.gear >= G.fac.smithy || G.gold < gc.gold || G.mats < gc.mats) bg.disabled = true;
       const bt = el('button', 'g' + (m2.training ? ' pri' : ''), m2.training ? '훈련 중 (해제)' : '훈련'); bt.dataset.act = 'train'; if (m2.status !== 'idle' && !m2.training) bt.disabled = true;
       row.appendChild(bg); row.appendChild(bt); body.appendChild(row);
+      const bs = el('button', 'g' + (m2.stance === 'stay' ? ' pri' : ''), m2.stance === 'stay' ? '대기 지정됨: 자동 출정 제외 (해제)' : '자동 출정에서 제외 (길드에 대기)'); bs.style.marginTop = '6px'; bs.style.width = '100%'; bs.dataset.act = 'stance'; body.appendChild(bs);
       const br = el('button', '', '은퇴시키기'); br.style.marginTop = '8px'; br.dataset.act = 'retire'; if (m2.status === 'away') br.disabled = true; body.appendChild(br);
     };
     openModal('용병', ui.redraw);
@@ -526,6 +540,10 @@ MIT License. Copyright (c) 2026 sigco3111.
       case 'retire': if (confirm(ui.sel.name + '을(를) 은퇴시킬까? 특성은 다음 세대에 이어진다.')) { S.retire(G, ui.sel.id, '은퇴'); closeModal(); } break;
       case 'close': closeModal(); break;
       case 'mode': G.settings.mode = d.v; refresh(); break;
+      case 'focus': G.settings.rules.focus = d.v; refresh(); break;
+      case 'rtog': G.settings.rules[d.v] = !G.settings.rules[d.v]; refresh(); break;
+      case 'torules': tab = 'set'; closeModal(); buildTabs(); refresh(); break;
+      case 'stance': ui.sel.stance = ui.sel.stance === 'stay' ? '' : 'stay'; ui.redraw($('#modal .sheet > div:last-child')); break;
       case 'save': save() && toast('저장했다', 'good'); break;
       case 'export': { const blob = new Blob([S.serialize(G)], { type: 'application/json' }); const u = URL.createObjectURL(blob); const a2 = document.createElement('a'); a2.href = u; a2.download = 'guildmaster-save.json'; a2.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); break; }
       case 'import': openModal('불러오기', (b) => { b.innerHTML = '<div class="s">백업 파일의 내용을 붙여넣는다. 현재 게임은 자동으로 백업된다.</div><textarea id="imp"></textarea><div class="row" style="margin-top:8px"><input type="file" id="impf" accept="application/json"><button class="pri g" data-act="doimport">적용</button></div>'; const f = $('#impf', b); f.onchange = () => { const r = new FileReader(); r.onload = () => { $('#imp').value = r.result; }; r.readAsText(f.files[0]); }; }); break;
@@ -542,7 +560,7 @@ MIT License. Copyright (c) 2026 sigco3111.
     if (b.dataset.tab) { tab = b.dataset.tab; buildTabs(); refresh(); sfx('select', .25); return; }
     act(b.dataset.act, b.dataset);
   });
-  document.addEventListener('input', (ev) => { const r = ev.target.closest('[data-set]'); if (!r) return; const k = r.dataset.set; G.settings[k] = +r.value; const o = $('#sv-' + k); if (o) o.textContent = r.value + (k === 'risk' || k === 'restPct' ? '%' : '금'); });
+  document.addEventListener('input', (ev) => { const q = ev.target.closest('[data-rule]'); if (q) { const k = q.dataset.rule; G.settings.rules[k] = +q.value; const o = $('#rv-' + k); if (o) o.textContent = k === 'maxRank' ? RANKS[+q.value] + '등급까지' : q.value + '금'; return; } const r = ev.target.closest('[data-set]'); if (!r) return; const k = r.dataset.set; G.settings[k] = +r.value; const o = $('#sv-' + k); if (o) o.textContent = r.value + (k === 'risk' || k === 'restPct' ? '%' : '금'); });
   $('#b-pause').onclick = () => { running = !running; refreshTop(); };
   $('#b-speed').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; savePref(); refreshTop(); };
   $('#b-sound').onclick = () => { soundOn = !soundOn; savePref(); refreshTop(); if (soundOn) sfx('select'); };
@@ -551,13 +569,44 @@ MIT License. Copyright (c) 2026 sigco3111.
     let best = null, bd = 1e9; hallM.forEach((h, id) => { const d = Math.hypot(x - h.x, y - (h.y - 14)); if (d < 18 && d < bd) { bd = d; best = id; } });
     if (best) mercModal(best);
   });
-  window.addEventListener('visibilitychange', () => { if (!G) return; if (document.hidden) { wasRunning = running; running = false; save(); } else { last = performance.now(); acc = 0; if (wasRunning) running = true; } refreshTop(); });
+  window.addEventListener('visibilitychange', () => { if (!G) return; if (document.hidden) { wasRunning = running; running = false; hiddenAt = Date.now(); save(); } else { last = performance.now(); acc = 0; if (wasRunning) running = true; if (hiddenAt && wasRunning) awayCheck((Date.now() - hiddenAt) / 1000); hiddenAt = 0; } refreshTop(); });
   window.addEventListener('pagehide', () => { if (G) save(); });
+
+  // ---------- 자리를 비운 사이 ----------
+  const AWAY_MIN = 120, AWAY_CAP = 1200; // 2분 이상 비우면 요약, 최대 20분(게임 내 5일)까지 따라잡는다
+  function awayCheck(awaySec) {
+    if (!G || awaySec < AWAY_MIN || G.settings.mode !== 'full') return;
+    const sec = Math.min(awaySec, AWAY_CAP);
+    let r = null; try { r = S.catchUp(G, sec * 6); } catch (e) { console.error('[gm] catchUp', e); return; }
+    hallM.clear(); mcache.clear(); save(); refresh();
+    awayModal(r, awaySec);
+  }
+  function fmtAway(sec) { const m = Math.round(sec / 60); return m >= 60 ? Math.floor(m / 60) + '시간 ' + (m % 60) + '분' : m + '분'; }
+  function awayModal(r, awaySec) {
+    openModal('자리를 비운 사이', (b) => {
+      b.appendChild(el('div', 's', `${fmtAway(awaySec)} 동안 길드는 스스로 굴러갔다${awaySec > AWAY_CAP ? ' (최대 ' + fmtAway(AWAY_CAP) + '분까지만 따라잡는다)' : ''}. 게임 속에서는 ${r.days}일이 지났다.`));
+      const sgn = (v, u) => (v > 0 ? '+' : '') + v + (u || '');
+      const cells = [['금', sgn(r.gold)], ['평판', sgn(r.rep)], ['재료', sgn(r.mats)], ['성공', r.wins + '건'], ['실패', r.fails + '건'], ['부상', r.injuries + '명'], ['레벨 합계', sgn(r.levels)], ['출정', r.dispatched + '회']];
+      const grid = el('div', 'agrid'); cells.forEach(([k, v]) => grid.appendChild(el('div', 'acell', `<span>${k}</span><b>${v}</b>`))); b.appendChild(grid);
+      const lines = [];
+      if (r.great) lines.push(`대성공 ${r.great}건`);
+      if (r.tier != null) lines.push(`길드 등급이 올랐다: ${esc((TIERS[r.tier] && TIERS[r.tier].name) || r.tier + '등급')}`);
+      if (r.joined.length) lines.push(`새 식구: ${r.joined.map(esc).join(', ')}`);
+      if (r.left) lines.push(`떠난 용병 ${r.left}명`);
+      r.facUp.forEach((f) => lines.push(`${esc(FACILITIES[f.id].name)} Lv${f.from} → Lv${f.to}`));
+      if (lines.length) { const c = el('div', 'card'); c.innerHTML = lines.map((l) => '<div class="s" style="color:var(--fg)">' + l + '</div>').join(''); b.appendChild(c); }
+      if (r.notes.length) { b.appendChild(el('h2', '', '눈에 띈 일')); r.notes.slice().reverse().forEach((l) => { const d = Math.floor(l.t / 1440) + 1; b.appendChild(el('div', 'logl ' + l.kind, `<i>${d}일</i>${esc(l.msg)}`)); }); }
+      const row = el('div', 'row'); row.style.marginTop = '10px';
+      const k = el('button', 'pri g', '확인'); k.dataset.act = 'close'; const t = el('button', 'g', '위임 규칙 바꾸기'); t.dataset.act = 'torules';
+      row.appendChild(t); row.appendChild(k); b.appendChild(row);
+    });
+  }
 
   // ---------- 시작 ----------
   function startTitle() {
     const sv = loadSave(); const btns = $('#title-btns'); btns.innerHTML = ''; $('#title-sub').textContent = sv ? (sv.day + 1) + '일차 · 용병 ' + sv.mercs.length + '명 · 금 ' + Math.floor(sv.gold) : '용병 길드를 열고, 맡겨두고, 지켜본다.';
-    const go = (g) => { G = g; running = true; $('#title').hidden = true; buildTabs(); refresh(); sfx('select'); };
+    const seen = +localStorage.getItem(SEEN) || 0;
+    const go = (g) => { G = g; running = true; $('#title').hidden = true; buildTabs(); refresh(); sfx('select'); if (g === sv && seen) awayCheck((Date.now() - seen) / 1000); };
     if (sv) { const c = el('button', 'pri', '이어하기'); c.onclick = () => go(sv); btns.appendChild(c); const n = el('button', '', '새 게임'); n.onclick = () => { if (confirm('저장된 게임은 백업 슬롯으로 옮겨진다. 새로 시작할까?')) { newGame(); go(G); } }; btns.appendChild(n); }
     else { const c = el('button', 'pri', '길드 문을 연다'); c.onclick = () => { newGame(); go(G); }; btns.appendChild(c); }
     const cr = el('button', '', '크레딧'); cr.onclick = () => { if (!G) G = S.newGame(1); creditsModal(); }; btns.appendChild(cr);

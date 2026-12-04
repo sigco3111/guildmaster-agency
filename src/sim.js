@@ -41,7 +41,7 @@
     const s = {
       v: SAVE_VER, seed, rngN: 1, t: 0, day: 0, gold: 240, mats: 6, rep: 0, peakRep: 0, tier: 0, nextId: 1,
       mercs: [], hall: [], board: [], cands: [], exps: [], intel: {}, legacy: [], log: [],
-      fac: {}, settings: { mode: 'full', risk: 45, budget: 400, restPct: 55, reserve: 60 },
+      fac: {}, settings: { mode: 'full', risk: 45, budget: 400, restPct: 55, reserve: 60, rules: defaultRules() },
       codex: { jobs: {}, enemies: {}, regions: {}, traits: {}, types: {} },
       stats: { wins: 0, fails: 0, great: 0, injuries: 0, retired: 0, cleanStreak: 0, delegDays: 0, inherited: 0, goldEarned: 0, spentToday: 0, dispatched: 0 },
       ach: {}, fxq: [], lastAutoAt: -999, wagesPaid: true, legacyScore: 0,
@@ -54,6 +54,8 @@
     pushLog(s, '길드 문을 열었다. 의뢰 게시판에 첫 종이가 붙었다.', 'sys');
     return s;
   }
+
+  function defaultRules() { return { focus: 'bal', maxRank: 5, minGold: 0, hire: true, fac: true, gear: true, skill: true }; }
 
   function rnd(s) { return rng((s.seed ^ Math.imul(s.rngN++, 0x9E3779B1)) >>> 0); }
 
@@ -760,7 +762,7 @@
     }
     return bestMeet ? { ids: bestMeet.ids, e: bestMeet.e, meets: true } : best ? { ids: best.ids, e: best.e, meets: false } : null;
   }
-  function questValue(q) { return (q.gold + q.rep * 3 + q.mats * 2) / q.dur; }
+  function questValue(q, focus) { const w = { bal: [1, 3, 2], gold: [2, 1, 1], rep: [.6, 6, 1], mats: [.8, 2, 5] }[focus || 'bal'] || [1, 3, 2]; return (q.gold * w[0] + q.rep * w[1] + q.mats * w[2]) / q.dur; }
 
   function autopilot(s) {
     const mode = s.settings.mode;
@@ -772,19 +774,21 @@
     s.mercs.filter(m => (m.status === 'idle' || m.status === 'resting') && !m.training).forEach(m => { if (used < slots && m.level < LEVEL_CAP) { m.training = true; used++; } });
     if (mode !== 'full') return;
     s._auto = true;
+    const rules = s.settings.rules || (s.settings.rules = defaultRules());
     // 파견
     let guard = 0;
     while (guard++ < 4) {
-      const idle = idleMercs(s);
+      const idle = idleMercs(s).filter(m => m.stance !== 'stay');
       if (idle.length < 2) break;
       // 오래 놀면 기준을 조금씩 낮춘다: 위임이 멈춘 것처럼 보이지 않게
       const waited = s.t - (s.lastDispatchT || 0);
       const target = Math.max(.8, riskTarget(s) - Math.min(.3, waited / 600 * .3));
       let pick = null;
       s.board.forEach(q => {
+        if (q.rank > rules.maxRank || q.gold < rules.minGold) return;
         const bp = bestParty(s, q, idle, target);
         if (!bp || !bp.meets) return;
-        const val = questValue(q) * (1 + (q.rank + 1) * .06);
+        const val = questValue(q, rules.focus) * (1 + (q.rank + 1) * .06);
         if (!pick || val > pick.val) pick = { q, bp, val };
       });
       if (!pick) break;
@@ -796,7 +800,7 @@
     const budgetLeft = () => Math.max(0, s.settings.budget - s.stats.spentToday);
     const reserve = s.settings.reserve + s.mercs.reduce((a, m) => a + wageOf(m), 0) * 2;
     // 고용: 정원 여유가 있고 부족한 역할 보충
-    if (s.mercs.length < rosterCap(s) && s.mercs.length < 10) {
+    if (rules.hire && s.mercs.length < rosterCap(s) && s.mercs.length < 10) {
       const need = roleNeed(s);
       const choices = s.cands.map(c => ({ c, sc: candScore(s, c, need) })).sort((a, b) => b.sc - a.sc);
       const top = choices[0];
@@ -804,20 +808,20 @@
     }
     // 시설: 병목에 맞게
     const order = facPriority(s);
-    for (const f of order) {
+    if (rules.fac) for (const f of order) {
       const c = facCost(s, f);
       if (s.fac[f] >= FACILITIES[f].max) continue;
       if (s.gold - c.gold >= reserve && budgetLeft() >= c.gold && s.mats >= c.mats) { upgradeFacility(s, f); break; }
     }
     // 장비
     const sorted = s.mercs.slice().sort((a, b) => a.gear - b.gear);
-    for (const m of sorted) {
+    if (rules.gear) for (const m of sorted) {
       if (m.gear >= s.fac.smithy) continue;
       const c = gearCost(m);
       if (s.gold - c.gold >= reserve && budgetLeft() >= c.gold && s.mats >= c.mats) { upgradeGear(s, m.id); break; }
     }
     // 스킬: 자동 학습
-    s.mercs.forEach(m => {
+    if (rules.skill) s.mercs.forEach(m => {
       for (let i = 0; i < 6 && m.sp > 0; i++) learnSkill(s, m.id, i);
     });
     s._auto = false;
@@ -849,6 +853,24 @@
   }
 
   // ---------- 저장 ----------
+  // ---------- 자리를 비운 사이 ----------
+  function awaySnapshot(s) {
+    return { t: s.t, day: s.day, gold: s.gold, mats: s.mats, rep: s.rep, tier: s.tier, wins: s.stats.wins, fails: s.stats.fails, great: s.stats.great, injuries: s.stats.injuries,
+      retired: s.stats.retired, earned: s.stats.goldEarned, ids: s.mercs.map(m => m.id), lv: s.mercs.reduce((a, m) => a + m.level, 0), fac: Object.assign({}, s.fac), disp: s.stats.dispatched };
+  }
+  function catchUp(s, minutes) {
+    const b = awaySnapshot(s), start = s.t;
+    s._auto = false;
+    for (let left = minutes; left > 0; left -= 10) tick(s, Math.min(10, left));
+    s.fxq.length = 0;
+    const a = awaySnapshot(s);
+    const joined = s.mercs.filter(m => !b.ids.includes(m.id)).map(m => m.name);
+    const left = b.ids.filter(id => !s.mercs.some(m => m.id === id)).length;
+    const facUp = Object.keys(a.fac).filter(k => a.fac[k] > b.fac[k]).map(k => ({ id: k, from: b.fac[k], to: a.fac[k] }));
+    const notes = s.log.filter(l => l.t > start && l.kind !== 'info' && l.kind !== 'go').slice(-8).map(l => ({ t: l.t, msg: l.msg, kind: l.kind }));
+    return { minutes, days: a.day - b.day, gold: Math.round(a.gold - b.gold), earned: Math.round(a.earned - b.earned), mats: a.mats - b.mats, rep: Math.round(a.rep - b.rep), tier: a.tier > b.tier ? a.tier : null,
+      wins: a.wins - b.wins, fails: a.fails - b.fails, great: a.great - b.great, injuries: a.injuries - b.injuries, retired: a.retired - b.retired, levels: a.lv - b.lv, dispatched: a.disp - b.disp, joined, left, facUp, notes };
+  }
   function serialize(s) {
     const c = JSON.parse(JSON.stringify(s, (k, v) => (k === 'fxq' ? undefined : v)));
     c.fxq = [];
@@ -859,11 +881,12 @@
     if (!o || o.v !== SAVE_VER) throw new Error('버전이 다른 저장 데이터');
     o.fxq = [];
     o.legacyScore = o.legacyScore || 0;
+    o.settings = o.settings || {}; o.settings.rules = Object.assign(defaultRules(), o.settings.rules || {});
     return o;
   }
 
   const api = { rng, hash, newGame, tick, stats, estimate, riskLabel, resolve, dispatch, hire, retire, upgradeFacility, learnSkill, upgradeGear, setTraining,
-    bestParty, idleMercs, mercById, expressionOf, xpNeed, wageOf, hireCost, gearCost, rosterCap, matCap, facCost, boardCap, candCap, skillBonus, serialize, load, tierOf,
+    bestParty, idleMercs, mercById, expressionOf, xpNeed, wageOf, hireCost, gearCost, rosterCap, matCap, facCost, boardCap, candCap, skillBonus, serialize, load, tierOf, catchUp, defaultRules,
     refreshBoard, refreshCands, autopilot, canDispatch, riskTarget, expDuration, partyMembers, DAY, HOUR, LEVEL_CAP, checkAch, setExpr, pushLog };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMSim = api;
 })(typeof window !== 'undefined' ? window : globalThis);
