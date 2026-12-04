@@ -147,7 +147,7 @@
       luk: j.luk * g * (1 + sb.luk) * lukT,
     };
   }
-  const xpNeed = (lv) => round(34 * Math.pow(lv, 1.42));
+  const xpNeed = (lv) => round(30 * Math.pow(lv, 1.3));
   const wageOf = (m) => Math.max(2, round((2 + .9 * m.level) * traitProd(m, 'wage') * (1 + (m.raise || 0))));
   function traitProd(m, key) { let v = 1; m.traits.forEach(t => { if (TRAITS[t][key]) v *= TRAITS[t][key]; }); return v; }
   const hireCost = (m) => 30 + 22 * m.level + (m.inherit ? 20 : 0);
