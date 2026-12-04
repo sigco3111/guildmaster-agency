@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>길드마스터: 에이전시</title>
+<meta name="description" content="용병 길드를 맡기고 지켜보는 도트 경영 RPG. 끝이 없다.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="res"><b id="r-gold">0</b><i>금</i></div>
+    <div class="res"><b id="r-mats">0</b><i>재료</i></div>
+    <div class="res"><b id="r-rep">0</b><i id="r-tier">신생</i></div>
+    <div class="res clock"><b id="r-day">1일</b><i id="r-time">00:00</i></div>
+    <div class="ctl">
+      <button id="b-pause" title="멈춤/재생">||</button>
+      <button id="b-speed" title="속도">x1</button>
+      <button id="b-sound" title="소리">소리</button>
+    </div>
+  </header>
+  <div id="stage">
+    <canvas id="hall" width="384" height="224"></canvas>
+    <canvas id="fxc" width="384" height="224"></canvas>
+    <div id="toasts"></div>
+  </div>
+  <nav id="tabs"></nav>
+  <main id="panel"></main>
+</div>
+<div id="modal" hidden></div>
+<div id="title" class="overlay"><div class="box"><h1>길드마스터<small>에이전시</small></h1><p id="title-sub">로딩 중</p><div id="title-btns"></div></div></div>
+<script src="src/vendor/pixmerc.js"></script>
+<script src="src/vendor/pixmerc-world.js"></script>
+<script src="src/vendor/pixmerc-tools.js"></script>
+<script src="src/vendor/galmuri9-data.js"></script>
+<script src="src/vendor/pixelfx.bundle.js"></script>
+<script src="src/data.js"></script>
+<script src="src/sim.js"></script>
+<script src="src/ui.js"></script>
+</body>
+</html>
