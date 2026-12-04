@@ -9,6 +9,7 @@
   const SPECIES = [
     { id: 'wolf',    kw: ['늑대', '들개', '개 ', '멧돼지'], race: 'beast', cls: ['rogue', 'warrior'], skin: ['tan', 'brown', 'dark'], hair: ['black', 'brown', 'white'], styles: ['spiky', 'mohawk', 'short'], gear: [null, 'headband'], ai: 'rush', fam: 'beast' },
     { id: 'bug',     kw: ['거미', '전갈', '박쥐', '슬라임'], race: 'beast', cls: ['rogue'], skin: ['dark', 'brown', 'pale'], hair: ['black', 'green', 'pink'], styles: ['spiky', 'bun'], gear: ['hood', null], ai: 'skirmish', fam: 'vermin' },
+    { id: 'giant',   kw: ['얼음', '서리', '설원', '거인'], race: 'horned', cls: ['warrior'], skin: ['pale'], hair: ['white', 'blue'], styles: ['long', 'short'], gear: ['helm', null], ai: 'bruiser', fam: 'arcane' },
     { id: 'orc',     kw: ['고블린', '트롤', '거인', '오크'], race: 'orc', cls: ['warrior', 'rogue'], skin: ['orc'], hair: ['black', 'green', 'red'], styles: ['mohawk', 'short', 'bald'], gear: ['helm', 'headband', null], ai: 'bruiser', fam: 'orc' },
     { id: 'undead',  kw: ['해골', '미라', '망령', '유령'], race: 'horned', cls: ['warrior', 'archer'], skin: ['pale'], hair: ['white', 'black'], styles: ['bald', 'short'], gear: ['helm', null], ai: 'bruiser', fam: 'undead' },
     { id: 'spirit',  kw: ['마녀', '정령', '요정'], race: 'horned', cls: ['mage'], skin: ['pale', 'fair'], hair: ['blue', 'pink', 'white', 'green'], styles: ['long', 'bun'], gear: ['wizard', 'circlet'], ai: 'caster', fam: 'arcane' },
