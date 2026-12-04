@@ -326,6 +326,8 @@
   };
 
   // 결과 계산: 시드 고정(퀘스트 시드 + 편성). 반환은 저장 가능한 순수 객체.
+  const SURPRISE_P = .17;
+  const SURPRISES = ['예상치 못한 기습이 {p} 도중 덮쳤다.', '갑작스러운 폭우로 {p}이(가) 꼬였다.', '지도에 없는 골짜기가 길을 막았다.', '낯선 무리가 끼어들어 {p}이(가) 어지러워졌다.'];
   function resolve(s, q, ids) {
     const members = partyMembers(s, ids), T = TYPES[q.type];
     const R = rng((q.seed ^ hash(ids.join(','))) >>> 0);
@@ -344,8 +346,11 @@
     T.weights.forEach(([pname, w, pm], i) => {
       const req = requiredPower(s, q, pm);
       const base = phaseScore(q, w, members, s) / req;
-      const noise = .88 + .24 * R() + clamp(lukAvg / 260, 0, .12) + (R() - .5) * 2 * variance;
-      const ratio = base * noise;
+      const noise = .85 + .3 * R() + clamp(lukAvg / 260, 0, .12) + (R() - .5) * 2 * variance;
+      // 돌발 상황: 기습, 악천후, 함정. 위임해도 가끔 크게 틀어진다
+      let surprise = 1; const sp = SURPRISE_P + q.rank * .03;
+      if (R.chance(sp)) { surprise = .4 + .25 * R(); events.push({ at: round(dur * (i + .6) / (n + 1)), kind: 'surprise', phase: pname, text: R.pick(SURPRISES).replace('{p}', pname), fx: 'blunt', dmg: [] }); }
+      const ratio = base * noise * surprise;
       const qual = qualityOf(ratio);
       score += QSC[qual];
       // 피해
@@ -361,12 +366,12 @@
           idx = Math.min(idx, members.length - 1);
           const m = members[idx];
           const st = stats(m, s);
-          let d = pool * 1.7 / targets * (22 / (22 + st.def)) * traitProd(m, 'dmg') * (1 - heal);
+          let d = pool * 3.6 / targets * (22 / (22 + st.def)) * traitProd(m, 'dmg') * (1 - heal);
           if (qual === 'fail') d *= traitProd(m, 'failDmg');
           d = Math.max(1, round(d));
           hp[m.id] -= d;
           dmgLines.push([m.id, d]);
-          if (hp[m.id] <= st.hp * .12 && !down[m.id]) { down[m.id] = true; hp[m.id] = Math.max(0, hp[m.id]); }
+          if (hp[m.id] <= st.hp * .2 && !down[m.id]) { down[m.id] = true; hp[m.id] = Math.max(0, hp[m.id]); }
         }
       }
       if (heal > 0 && qual !== 'fail') {

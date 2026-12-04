@@ -460,7 +460,7 @@ MIT License. Copyright (c) 2026 sigco3111.
     p.appendChild(el('div', 'card', `<div class="t"><span class="badge rk">${RANKS[e.quest.rank]}</span><b>${esc(e.quest.title)}</b></div><div class="s">${REGIONS[e.quest.region].name} · ${esc(S.partyMembers(G, e.ids).map((m) => m.name).join(', '))}</div>`));
     G.exps.length > 1 && G.exps.forEach((x) => { const b = el('button', 'sm' + (x.id === e.id ? ' pri' : ''), esc(x.quest.title)); b.dataset.act = 'watch'; b.dataset.id = x.id; b.style.margin = '0 4px 4px 0'; p.appendChild(b); });
     p.appendChild(el('h2', '', '보고'));
-    e.out.events.filter((v) => e.start + v.at <= G.t).forEach((v) => p.appendChild(el('div', 'logl ' + ({ great: 'good', fail: 'bad', poor: 'warn' }[v.kind] || ''), `${v.phase ? '[' + v.phase + '] ' : ''}${esc(v.text)}${v.dmg && v.dmg.length ? ' <i>' + v.dmg.map(([id, d]) => (S.mercById(G, id) || { name: '?' }).name + ' -' + d).join(', ') + '</i>' : ''}`)));
+    e.out.events.filter((v) => e.start + v.at <= G.t).forEach((v) => p.appendChild(el('div', 'logl ' + ({ great: 'good', fail: 'bad', poor: 'warn', surprise: 'warn' }[v.kind] || ''), `${v.phase ? '[' + v.phase + '] ' : ''}${esc(v.text)}${v.dmg && v.dmg.length ? ' <i>' + v.dmg.map(([id, d]) => (S.mercById(G, id) || { name: '?' }).name + ' -' + d).join(', ') + '</i>' : ''}`)));
   }
   function mapAfter() { }
   function drawMap() {
