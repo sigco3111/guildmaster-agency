@@ -355,9 +355,22 @@
   // ---------- 모달 ----------
   function openModal(title, build) {
     const m = $('#modal'); m.innerHTML = ''; const sh = el('div', 'sheet'); const hd = el('div', 'hd', `<b>${esc(title)}</b>`); const x = el('button', 'sm', '닫기'); x.dataset.act = 'close'; hd.appendChild(x); sh.appendChild(hd);
-    const body = el('div'); sh.appendChild(body); m.appendChild(sh); m.hidden = false; ui.modal = true; build(body); return body;
+    const body = el('div'); sh.appendChild(body); m.appendChild(sh); m.hidden = false; ui.modal = true; lockScroll(true); sh.scrollTop = 0; build(body); return body;
   }
-  function closeModal() { $('#modal').hidden = true; ui.modal = false; ui.party = null; ui.sel = null; refresh(); }
+  let lockY = 0;
+  function lockScroll(on) {
+    const b = document.body, h = document.documentElement;
+    if (on) { if (b.classList.contains('lock')) return; lockY = window.scrollY || h.scrollTop || 0; b.style.top = -lockY + 'px'; b.classList.add('lock'); h.classList.add('lock'); }
+    else { if (!b.classList.contains('lock')) return; b.classList.remove('lock'); h.classList.remove('lock'); b.style.top = ''; window.scrollTo(0, lockY); }
+  }
+  // 배경(어두운 부분)을 끌어도 뒤 페이지가 움직이지 않게, 시트 안에서만 스크롤
+  (function () { const m = $('#modal'); let sy = 0;
+    m.addEventListener('touchstart', (e) => { sy = e.touches[0].clientY; }, { passive: true });
+    m.addEventListener('touchmove', (e) => { const sh = e.target.closest && e.target.closest('.sheet'); if (!sh) { e.preventDefault(); return; }
+      const dy = e.touches[0].clientY - sy, top = sh.scrollTop <= 0, bot = sh.scrollTop + sh.clientHeight >= sh.scrollHeight - 1;
+      if ((top && dy > 0) || (bot && dy < 0)) e.preventDefault(); }, { passive: false });
+  })();
+  function closeModal() { lockScroll(false); $('#modal').hidden = true; ui.modal = false; ui.party = null; ui.sel = null; refresh(); }
   function questModal(qid) {
     const q = G.board.find((x) => x.id === qid); if (!q) return;
     ui.party = ui.party && ui.partyQ === qid ? ui.party : []; ui.partyQ = qid;
