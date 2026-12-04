@@ -120,6 +120,29 @@
   ev({ id: 'shadow3', who: 'one', tale: '그림자의 의뢰', title: '사연: 그림자의 의뢰 (3)', text: '사내가 은화 주머니를 두고 갔다. "빚은 갚았소."',
     fx: [['gold', 110], ['xp', 'a', 30], ['loy', 'a', 4]], end: true });
 
+
+  // ---- 금고가 넘칠 때 나오는 사건: 쌓인 금을 쓸 곳 ----
+  ev({ id: 'banquet', who: 'none', req: { day: 8, gold: 2500 }, title: '길드 연회', text: '금고가 두둑하다. 길드원들이 슬쩍 눈치를 주며 연회 이야기를 꺼낸다.',
+    choices: [
+      { t: '성대한 연회를 연다', tag: 'kind', fx: [['gold', -150], ['loy', 'all', 6], ['rep', 8], ['expr', 'all', 'happy']], res: '홀이 밤새 떠들썩했다. 소문이 마을로 퍼졌다.' },
+      { t: '조촐하게 한 상 차린다', tag: 'safe', fx: [['gold', -40], ['loy', 'all', 2]], res: '다들 배불리 먹고 잠들었다.' },
+      { t: '금고를 지킨다', tag: 'risk', fx: [['loy', 'all', -1]], res: '금고는 두둑하지만 홀이 조용하다.' }] });
+  ev({ id: 'shrine', who: 'none', req: { day: 10, gold: 3000 }, title: '마을 사당 보수', text: '마을 사당의 지붕이 무너져 간다. 촌장이 길드의 후원을 기다리는 눈치다.',
+    choices: [
+      { t: '보수 비용을 댄다', tag: 'kind', fx: [['gold', -220], ['rep', 18]], res: '촌장이 이름을 새긴 현판을 내걸었다.' },
+      { t: '반만 댄다', tag: 'safe', fx: [['gold', -90], ['rep', 6]], res: '촌장은 고개를 숙여 고마워했다.' },
+      { t: '모른 척한다', tag: 'risk', fx: [['rep', -4]], res: '마을의 시선이 조금 차가워졌다.' }] });
+  ev({ id: 'tourney', who: 'pair', req: { day: 12, gold: 3500 }, title: '길드 비무 대회', text: '{a|와/과} {b|이/가} 상금이 걸린 비무를 하자고 한다. 구경꾼이 벌써 모여든다.',
+    choices: [
+      { t: '큰 상금을 건다', tag: 'risk', fx: [['gold', -260], ['xp', 'all', 36], ['rep', 8], ['chance', .25, [['bond', 'friend']], [['bond', 'rival']]]], res: '둘 다 땀투성이가 되었고 구경꾼이 환호했다.' },
+      { t: '작은 상금으로 한다', tag: 'safe', fx: [['gold', -60], ['xp', 'all', 14]], res: '무난한 승부였다.' },
+      { t: '말린다', tag: 'safe', fx: [], res: '둘은 입을 삐죽였다.' }] });
+  ev({ id: 'oldbook', who: 'one', req: { day: 10, gold: 3000 }, title: '고서 경매', text: '{a|이/가} 마을 경매에 나온 병법서를 눈여겨보고 있다. 값이 만만치 않다.',
+    choices: [
+      { t: '사 준다', tag: 'kind', fx: [['gold', -240], ['xp', 'a', 60], ['loy', 'a', 6]], res: '{a|은/는} 책을 끌어안고 밤새 읽었다.' },
+      { t: '빌려 읽게 한다', tag: 'safe', fx: [['gold', -50], ['xp', 'a', 18]], res: '조금이나마 도움이 되었다.' },
+      { t: '사지 않는다', tag: 'risk', fx: [['loy', 'a', -2]], res: '{a|은/는} 아쉬운 표정으로 돌아섰다.' }] });
+
   const api = { EVENTS: E };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMEvents = api;
 })(typeof window !== 'undefined' ? window : globalThis);

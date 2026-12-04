@@ -430,7 +430,7 @@
     if (!m) return; m.lastAsk = s.t; openEvent(s, RAISE_EV, m, null);
   }
   function evEligible(s, e, live) {
-    const r = e.req || {}; if (r.day && s.day < r.day) return false; if (r.tier && s.tier < r.tier) return false;
+    const r = e.req || {}; if (r.day && s.day < r.day) return false; if (r.tier && s.tier < r.tier) return false; if (r.gold && s.gold < r.gold) return false;
     const h = s.evHist[e.id]; if (h != null && !e.tale && s.day - h < 14) return false; if (e.tale && h != null && s.day - h < 40) return false;
     if (e.id.match(/[123]$/) && e.tale && !/1$/.test(e.id)) return false; // 2,3장은 이어지는 장으로만 나온다
     if (e.who === 'pair' && live.length < 2) return false; if (e.who !== 'none' && !live.length) return false;
@@ -1034,7 +1034,7 @@
       if (!r.ok) break;
     }
     // 투자
-    const budgetLeft = () => Math.max(0, s.settings.budget - s.stats.spentToday);
+    const budgetLeft = () => Math.max(0, Math.max(s.settings.budget, Math.floor(s.gold * .12)) - s.stats.spentToday);
     const reserve = s.settings.reserve + s.mercs.reduce((a, m) => a + wageOf(m), 0) * 2;
     // 고용: 정원 여유가 있고 부족한 역할 보충
     if (rules.hire && s.mercs.length < rosterCap(s) && s.mercs.length < 10) {
