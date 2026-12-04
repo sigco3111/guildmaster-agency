@@ -76,3 +76,5 @@ pre.cr{white-space:pre-wrap;font:12px/1.5 var(--f);color:var(--dim)}
 #mapslot canvas{display:inline-block;max-width:100vw}
 html.lock,body.lock{overflow:hidden;overscroll-behavior:none}
 body.lock{position:fixed;left:0;right:0;width:100%}
+html,body{overflow-anchor:none;scroll-behavior:auto}
+#panel,#panel *{overflow-anchor:none}
