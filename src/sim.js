@@ -436,11 +436,20 @@
       const n = 1 + R.int(Math.max(1, Math.floor(r.mem / 3)) + 1); for (let i = 0; i < n; i++) { if (R.chance(r.win)) r.wins++; else r.fails++; }
       r.gold = Math.max(0, r.gold + Math.round(r.rep * .5 + n * r.win * 40 - r.mem * 12));
       r.hist.push(r.rep); if (r.hist.length > 14) r.hist.shift();
-      if (!took && s.board.length > 4 && r.rep > s.rep * .8 && R.chance(.22)) {
-        const idx = s.board.findIndex(q => !q.exped && !q.exam && q.rank >= 1);
-        if (idx >= 0) { took = true; const q = s.board.splice(idx, 1)[0]; pushLog(s, `${josaFix(r.name, '이/가')} 「${q.title}」 의뢰를 가로챘다.`, 'warn'); }
+      if (!took && s.board.length > 4 && r.rep > s.rep * .8) {
+        // 주력 의뢰나 거점 지역과 겹치는 의뢰를 더 잘 노린다
+        const fit = (q) => q.type === r.spec || q.region === r.home, ok = (q) => !q.exped && !q.exam && q.rank >= 1;
+        let idx = s.board.findIndex(q => ok(q) && fit(q)), why = '';
+        if (idx >= 0) { if (R.chance(.3)) why = s.board[idx].type === r.spec ? ' (그들의 주력 의뢰다)' : ' (그들의 거점 지역이다)'; else idx = -1; }
+        else if (R.chance(.12)) idx = s.board.findIndex(q => ok(q));
+        if (idx >= 0) { took = true; const q = s.board.splice(idx, 1)[0]; r.seen++; pushLog(s, `${josaFix(r.name, '이/가')} 「${q.title}」 의뢰를 가로챘다.${why}`, 'warn'); }
       }
     });
+    if (s.day % 7 === 0 && s.lastRumorDay !== s.day) {
+      s.lastRumorDay = s.day; let best = null, bg = 0;
+      s.rivals.forEach(r => { const g = r.hist.length > 7 ? r.rep - r.hist[r.hist.length - 8] : 0; if (g > bg) { bg = g; best = r; } });
+      if (best && bg > 0) pushLog(s, `술집 소문: ${josaFix(best.name, '이/가')} 한 주 사이 평판이 ${Math.round(bg)} 올랐다. 주력은 ${TYPES[best.spec] ? TYPES[best.spec].name : '여러 일'}이라고 한다.`, 'sys');
+    }
     const rk = guildRank(s);
     if (s.lastRank != null && rk !== s.lastRank) pushLog(s, rk < s.lastRank ? `길드 순위가 ${rk}위로 올랐다.` : `길드 순위가 ${rk}위로 밀렸다.`, rk < s.lastRank ? 'good' : 'warn');
     s.lastRank = rk;
