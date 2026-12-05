@@ -406,7 +406,7 @@
     p.appendChild(el('h2', '', '길드 일지'));
     G.log.slice(-60).reverse().forEach((l) => { const d = Math.floor(l.t / 1440) + 1, mi = Math.floor(l.t % 1440); p.appendChild(el('div', 'logl ' + l.kind, `<i>${d}일 ${String(Math.floor(mi / 60)).padStart(2, '0')}:${String(mi % 60).padStart(2, '0')}</i>${esc(l.msg)}`)); });
     p.appendChild(el('h2', '', `업적 ${Object.keys(G.ach).length}/${ACHIEVEMENTS.length}`));
-    ACHIEVEMENTS.forEach((a) => { const got = !!G.ach[a[0]]; p.appendChild(el('div', 'logl' + (got ? ' up' : ''), `${got ? '■' : '□'} ${a[1]} <span class="s">${a[2]}</span>`)); });
+    ACHIEVEMENTS.forEach((a) => { const got = a[0] in G.ach; p.appendChild(el('div', 'logl' + (got ? ' up' : ''), `${got ? '■' : '□'} ${a[1]} <span class="s">${a[2]}</span>`)); });
     p.appendChild(el('h2', '', '도감'));
     p.appendChild(el('div', 'card s', '직업 ' + Object.keys(G.codex.jobs).length + '/13 · 지역 ' + Object.keys(G.codex.regions).length + '/5<br>' + D.JOB_IDS.map((j) => `<span class="tag" style="${G.codex.jobs[j] != null ? 'color:var(--acc2)' : ''}">${G.codex.jobs[j] != null ? JOBS[j].name : '???'}</span>`).join('')));
     p.appendChild(el('h2', '', '전설의 전당 (' + G.hall.length + ')'));
@@ -501,7 +501,7 @@
       body.appendChild(el('h2', '', '순위표'));
       all.forEach((x, i) => {
         const tr = x.hist.length > 7 ? x.rep - x.hist[x.hist.length - 8] : 0, d = tr > 0 ? '+' + Math.round(tr) : String(Math.round(tr));
-        const r = el('div', 'card' + (x.name === ui.rsel ? ' favor' : '')); r.style.padding = '8px 10px'; r.dataset.act = 'rsel'; r.dataset.id = x.name; r.style.cursor = 'pointer';
+        const r = el('div', 'card' + (x.name === ui.rsel ? ' favor' : '')); r.style.padding = '8px 10px'; r.dataset.act = 'rsel'; r.dataset.id = x.name; r.style.cursor = 'pointer'; r.setAttribute('role', 'button'); r.tabIndex = 0; r.setAttribute('aria-pressed', x.name === ui.rsel ? 'true' : 'false'); r.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); r.click(); } });
         r.innerHTML = `<div class="spread"><b style="color:${x.me ? 'var(--acc2)' : 'inherit'}">${i + 1}. ${esc(x.name)}</b><span class="s">평판 ${Math.floor(x.rep)} · 주간 ${d}</span></div><div style="height:4px;margin-top:5px;background:#2a2118"><div style="height:4px;width:${x.rep / top * 100}%;background:${x.me ? 'var(--acc2)' : '#6a7a9a'}"></div></div><div class="s">인원 ${x.mem} · Lv ${x.lv.toFixed(1)} · 승률 ${Math.round(x.win * 100)}%</div>`;
         body.appendChild(r);
       });

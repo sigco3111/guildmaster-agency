@@ -834,7 +834,7 @@
 
   function checkAch(s) {
     ACHIEVEMENTS.forEach(([id, name, desc, test]) => {
-      if (!s.ach[id] && test(s)) {
+      if (!(id in s.ach) && test(s)) {
         s.ach[id] = s.day;
         pushLog(s, `업적 달성: ${name}`, 'ach');
         fx(s, { kind: 'ach', text: name });
