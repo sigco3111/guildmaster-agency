@@ -202,9 +202,9 @@
       switch (e.kind) {
         case 'poof': { const p = e.ids && e.ids[0] ? posOf(e.ids[0]) : { x: DOOR.x, y: DOOR.y + 20 }; emitters.push(Object.assign(new T.Light.Emitter('dust', p.x, p.y + 12, Math.floor(Math.random() * 999)), { ttl: 1 })); sfx('select', .35); break; }
         case 'done':
-          if (e.result === 'great') { addFx('questComplete', 192, 66); sfx('powerup', .5); }
+          if (e.result === 'great') { addFx('questComplete', 192, 100); sfx('powerup', .5); }
           else if (e.result === 'fail') { sfx('cancel', .5); shake.trigger(3, .3); }
-          else { addFx('coinCollect', DOOR.x, DOOR.y + 36); sfx('coin', .5); }
+          else { addFx('coinCollect', DOOR.x, DOOR.y + 66); sfx('coin', .5); }
           if (e.rewards && e.rewards.gold > 0 && fontReady) floats.add('+' + e.rewards.gold + '금', DOOR.x, DOOR.y + 40, { color: 0xf0c866 });
           break;
         case 'levelup': { const p = posOf(e.id); addFx('healAoe', p.x, p.y + 14); if (fontReady) floats.add('레벨 업', p.x, p.y - 10, { crit: true }); sfx('powerup', .4); break; }
@@ -212,7 +212,7 @@
         case 'ach': addFx('achievement', 192, 70); sfx('powerup', .5); toast('업적: ' + e.text, 'up'); break;
         case 'build': addFx('confetti', 192, 60); sfx('powerup', .4); break;
         case 'gear': { const p = posOf(e.id); addFx('hitSpark', p.x, p.y); sfx('select', .4); break; }
-        case 'recruit': addFx('summonRise', DOOR.x, DOOR.y + 30); sfx('coin', .4); break;
+        case 'recruit': addFx('summonRise', DOOR.x, DOOR.y + 60); sfx('coin', .4); break;
         case 'retire': sfx('cancel', .3); break;
         case 'bond': { const p = posOf(e.ids[0]); addFx('healAoe', p.x, p.y + 14); sfx('select', .35); break; }
         case 'event': if (e.ev === 'fail' || e.ev === 'poor') sfx('hurt', .25); else sfx('hit', .25); mapEvent(e); break;
@@ -601,7 +601,9 @@ MIT License. Copyright (c) 2026 sigco3111.
     const evNow = e.out.events.some((v) => v.kind !== 'depart' && v.kind !== 'return' && Math.abs(e.start + v.at - gT) < 14);
     const rv = e.out.events.find((v) => v.kind === 'return'); const atEnd = rv && gT >= e.start + rv.at - 40; const moving = !atEnd && !evNow && pr < 1 && leg !== 1;
     const dir = (b[0] < a[0] ? -1 : 1) * (leg === 2 ? -1 : 1); const dist = (leg === 0 ? pr / tf : leg === 1 ? 1 : 1 + (pr - (1 - tf)) / tf) * total * 16; // 걸은 거리로 걸음 프레임을 정해 발이 미끄러지지 않게
-    ms.forEach((m, k) => { const mo = mobj(m); const anim = atEnd ? (e.out.result === 'fail' ? 'hit' : e.out.result === 'partial' ? 'idle' : 'victory') : evNow ? 'attack' : moving ? 'walk' : 'idle'; const n = P.animFrames(mo, anim) || 1; const fr2 = anim === 'walk' ? Math.floor((dist + k * 3) / 5) % n : Math.floor(mapT * (anim === 'attack' ? 7 : 4)) % n; const sp = sprite(mo, m.id, anim, fr2, S.expressionOf(m, G)); const bob = anim === 'walk' ? ((Math.floor((dist + k * 3) / 5) % 2) ? 0 : -1) : 0; const ox = -16 - (k % 2) * 12 * dir + (k > 1 ? 6 : 0) * dir + (dir < 0 ? 0 : 0); stampF(c, sp, x0 + ox, y0 - 28 - Math.floor(k / 2) * 10 + (k % 2) * 4 + bob, dir < 0); });
+    const drawQ = [];
+    ms.forEach((m, k) => { const mo = mobj(m); const anim = atEnd ? (e.out.result === 'fail' ? 'hit' : e.out.result === 'partial' ? 'idle' : 'victory') : evNow ? 'attack' : moving ? 'walk' : 'idle'; const n = P.animFrames(mo, anim) || 1; const fr2 = anim === 'walk' ? Math.floor((dist + k * 3) / 5) % n : Math.floor(mapT * (anim === 'attack' ? 7 : 4)) % n; const sp = sprite(mo, m.id, anim, fr2, S.expressionOf(m, G)); const bob = anim === 'walk' ? ((Math.floor((dist + k * 3) / 5) % 2) ? 0 : -1) : 0; const ox = -16 - (k % 2) * 12 * dir + (k > 1 ? 6 : 0) * dir + (dir < 0 ? 0 : 0); drawQ.push([y0 - 28 - Math.floor(k / 2) * 10 + (k % 2) * 4 + bob, sp, x0 + ox, dir < 0]); });
+    drawQ.sort((p, q) => p[0] - q[0] || p[2] - q[2]).forEach((d) => stampF(c, d[1], d[2], d[0], d[3])); // 아래쪽(y 큰) 캐릭터가 위에 오도록 y순 정렬
     window.__mp = { leg, pr, tf, evNow, atEnd, total };
     // 목적지 체류: 파티 곁에 작은 모닥불과 불씨(픽셀 직접 찍기)
     if (leg === 1 && !atEnd) {
