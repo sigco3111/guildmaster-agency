@@ -130,7 +130,7 @@
     spots.forEach((o) => {
       const crowd = [...hallM.values()].filter((k) => k !== h && k.spot === o.id).length;
       const taste = (S.hash ? S.hash(m.id + o.id) % 100 : 50) / 100;
-      const sc = taste * 1.2 - Math.hypot(o.x - h.x, o.y - h.y) / 260 - (crowd >= o.cap ? 2.5 : crowd * .3) - (h.spot === o.id ? .9 : 0) + Math.random() * .35;
+      const sc = taste * 1.2 + (o.id === 'board' ? .45 : 0) - Math.hypot(o.x - h.x, o.y - h.y) / 260 - (crowd >= o.cap ? 2.5 : crowd * .3) - (h.spot === o.id ? .9 : 0) + Math.random() * .35;
       if (sc > bs) { bs = sc; best = o; }
     });
     if (best && bs > -.2 && Math.random() < .8) { h.spot = best.id; h.tx = best.x + (Math.random() * 6 - 3); h.ty = best.y; h.wt = best.d[0] + Math.random() * (best.d[1] - best.d[0]) + 1.5; }
