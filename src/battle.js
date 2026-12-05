@@ -105,6 +105,13 @@
   function shadow(dst, x, y, w, col) { x = Math.round(x); y = Math.round(y); for (let i = -w; i <= w; i++) for (let j = -1; j <= 1; j++) { if (Math.abs(i) * 3 > w * 3 - (j ? w * 1.3 : 0) + 2) continue; const xx = x + i, yy = y + j; if (xx < 0 || yy < 0 || xx >= dst.w || yy >= dst.h) continue; if ((xx + yy) & 1) continue; dst.px[yy * dst.w + xx] = col || 0x16110d; } }
   function px(c, x, y, v) { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < c.w && y < c.h) c.px[y * c.w + x] = v; }
 
+  // 보이드: 목표 위치(슬롯) 주위로 천천히 떠돌고(응집), 이웃과 18px보다 가까우면 밀어낸다(분리), 최대 5px
+  function drift(a, te) { return [Math.sin(te * .9 + a.slot * 2.1) * 3.2, Math.sin(te * .7 + a.slot * 1.3) * 1.6]; }
+  function boidOff(a, es, te) {
+    const d = drift(a, te); let ox = d[0], oy = d[1];
+    es.forEach((b) => { if (b === a || b.hide) return; const e2 = drift(b, te), dx = (a.x + d[0]) - (b.x + e2[0]), dy = (a.y + d[1]) - (b.y + e2[1]), dist = Math.hypot(dx, dy) || .01; if (dist < 18) { const f = (18 - dist) / 18 * 2.5; ox += dx / dist * f; oy += dy / dist * f * .5; } });
+    return [clamp(ox, -5, 5), clamp(oy, -3, 3)];
+  }
   // 한 사람의 상태 계산 후 그린다. h: {sprite(actor, anim, frame) -> Canvas, frames(actor, anim) -> n}
   function draw(c, P, t, h) {
     const labels = [], ps = P.actors.filter((a) => a.side === 'p'), es = P.actors.filter((a) => a.side === 'e');
@@ -122,6 +129,8 @@
       } else {
         // 입장: 적은 오른쪽에서 달려 들어온다
         if (a.side === 'e') { const k = clamp(te / .7, 0, 1); x = a.x + (1 - k) * 90; if (k < 1) { anim = 'run'; frame = Math.floor(te * 9) % n('run'); } }
+        // 무리 움직임(보이드식): 적은 제자리에서 천천히 흔들리되 이웃과 너무 붙으면 서로 밀어낸다. 시간만의 함수라 같은 시각엔 같은 모양
+        if (a.side === 'e' && te >= .7) { const o2 = boidOff(a, es, te); x += o2[0]; y += o2[1]; }
         // 공격/피격
         P.strikes.forEach((s) => {
           if (s.a === a) {
@@ -198,6 +207,6 @@
     return out;
   }
 
-  const api = { plan, draw, backdrop, enemyLook, FIGHT_TYPES, W, H };
+  const api = { plan, boidOff, draw, backdrop, enemyLook, FIGHT_TYPES, W, H };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMBattle = api;
 })(typeof self !== 'undefined' ? self : this);
