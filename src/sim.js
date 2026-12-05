@@ -179,12 +179,22 @@
   }
   const SEASONS = ['봄', '여름', '가을', '겨울'];
   function seasonOf(s) { return Math.floor(s.day / 15) % 4; }
-  const RIVAL_NAMES = ['붉은 늑대단', '강철 깃발', '회색 망토 회', '황금 방패 길드', '새벽 까마귀단', '푸른 낙인'];
+  const RIVAL_NAMES = ['붉은 늑대단', '강철 깃발', '회색 망토 회', '황금 방패 길드', '새벽 까마귀단', '푸른 낙인', '검은 가시 용병단', '은빛 여우회', '철혈 사자단', '잿빛 등불 길드', '서리 송곳니', '붉은 달 상회', '녹슨 열쇠단', '깊은 샘 원정대', '흰 갈매기 회', '불꽃 깃털단', '돌담 수호회', '안개 숲 사냥단', '번개 못 용병단', '달무리 길드', '황혼 저울단', '늪지 방랑회'];
   function regLevel(s, r) { return Math.min(5, Math.floor(Math.sqrt(((s.regRep || {})[r] || 0) / 2))); }
   function guildRank(s) { return 1 + (s.rivals || []).filter(r => r.rep > s.rep).length; }
+  // 경쟁 길드 20곳: 용병 개별이 아니라 요약 수치(인원, 평균 레벨, 승률, 금, 평판 기록)만 시뮬레이션해서 폰에서도 가볍다
+  function fillRival(r, R) {
+    if (r.spec) return;
+    r.spec = R.pick(TYPE_IDS); r.home = R.pick(REGION_IDS);
+    r.mem = clamp(Math.round(2 + Math.sqrt(Math.max(1, r.rep)) / 1.6), 2, 12); r.lv = 1 + Math.pow(Math.max(1, r.rep), .4) / 2;
+    r.win = clamp(.55 + (r.k - 1) * .12, .35, .92); r.gold = Math.round(r.rep * 4 + R.int(200)); r.wins = Math.round(r.rep / 6); r.fails = Math.round(r.wins * (1 - r.win) / r.win); r.hist = [r.rep];
+  }
   function initRivals(s) {
-    if (s.rivals && s.rivals.length) return; const R = rnd(s); const names = RIVAL_NAMES.slice(), pick = () => names.splice(R.int(names.length), 1)[0];
-    s.rivals = [{ name: pick(), rep: 6, k: .9 + R() * .25, seen: 0 }, { name: pick(), rep: 10, k: 1.05 + R() * .25, seen: 0 }];
+    s.rivals = s.rivals || []; const R = rnd(s);
+    const used = new Set(s.rivals.map(r => r.name)), names = RIVAL_NAMES.filter(n => !used.has(n)), pick = () => names.splice(R.int(names.length), 1)[0];
+    if (!s.rivals.length) s.rivals = [{ name: pick(), rep: 6, k: .9 + R() * .25, seen: 0 }, { name: pick(), rep: 10, k: 1.05 + R() * .25, seen: 0 }];
+    while (s.rivals.length < RIVAL_NAMES.length && names.length) { const k = .3 + R() * .85; s.rivals.push({ name: pick(), rep: Math.round(Math.max(4, s.rep * k * .9 + 6 + R.int(10))), k, seen: 0 }); }
+    s.rivals.forEach(r => fillRival(r, R));
   }
   // 지역 소문: 4일마다 한 지역에 소문이 돌아 그 지역 의뢰 보수와 평판이 오른다 (난수열을 건드리지 않게 해시로만 고른다)
   function hotRegion(s) {
@@ -414,13 +424,21 @@
     s.sg = { se, goals, all: false }; if (s.day > 0) pushLog(s, `${SEASONS[se % 4]} 계절이 시작됐다. 새 계절 목표가 걸렸다.`, 'sys');
   }
   function rivalStep(s) {
-    initRivals(s); const R = rnd(s);
+    initRivals(s); const R = rnd(s); let took = false;
+    s.repHist = s.repHist || []; s.repHist.push(s.rep); if (s.repHist.length > 14) s.repHist.shift();
     s.rivals.forEach(r => {
       const target = s.rep * r.k + 8 + s.day * .6;
       r.rep = Math.max(0, Math.round(r.rep + (target - r.rep) * .18 + R.int(3)));
-      if (s.board.length > 4 && r.rep > s.rep * .8 && R.chance(.22)) {
+      // 요약 수치: 평판에 맞춰 인원과 평균 레벨이 천천히 따라가고, 하루 몇 건 의뢰를 처리해 승패와 금이 쌓인다
+      const mt = clamp(Math.round(2 + Math.sqrt(r.rep) / 1.6), 2, 12); if (r.mem < mt && R.chance(.3)) r.mem++; else if (r.mem > mt && R.chance(.2)) r.mem--;
+      r.lv += (1 + Math.pow(r.rep, .4) / 2 - r.lv) * .15;
+      r.win += (clamp(.55 + (r.k - 1) * .12 + (R() - .5) * .1, .35, .92) - r.win) * .2;
+      const n = 1 + R.int(Math.max(1, Math.floor(r.mem / 3)) + 1); for (let i = 0; i < n; i++) { if (R.chance(r.win)) r.wins++; else r.fails++; }
+      r.gold = Math.max(0, r.gold + Math.round(r.rep * .5 + n * r.win * 40 - r.mem * 12));
+      r.hist.push(r.rep); if (r.hist.length > 14) r.hist.shift();
+      if (!took && s.board.length > 4 && r.rep > s.rep * .8 && R.chance(.22)) {
         const idx = s.board.findIndex(q => !q.exped && !q.exam && q.rank >= 1);
-        if (idx >= 0) { const q = s.board.splice(idx, 1)[0]; pushLog(s, `${josaFix(r.name, '이/가')} 「${q.title}」 의뢰를 가로챘다.`, 'warn'); }
+        if (idx >= 0) { took = true; const q = s.board.splice(idx, 1)[0]; pushLog(s, `${josaFix(r.name, '이/가')} 「${q.title}」 의뢰를 가로챘다.`, 'warn'); }
       }
     });
     const rk = guildRank(s);
@@ -1138,7 +1156,7 @@
     const o = JSON.parse(str);
     if (!o || o.v !== SAVE_VER) throw new Error('버전이 다른 저장 데이터');
     o.fxq = [];
-    o.legacyScore = o.legacyScore || 0; o.regRep = o.regRep || {}; o.treas = o.treas || {}; o.rivals = o.rivals || []; if (!o.rivals.length) initRivals(o); o.pending = o.pending || []; o.queue = o.queue || []; o.evHist = o.evHist || {}; o.nextEvt = o.nextEvt || 0;
+    o.legacyScore = o.legacyScore || 0; o.regRep = o.regRep || {}; o.treas = o.treas || {}; o.rivals = o.rivals || []; initRivals(o); o.pending = o.pending || []; o.queue = o.queue || []; o.evHist = o.evHist || {}; o.nextEvt = o.nextEvt || 0;
     o.settings = o.settings || {}; o.settings.rules = Object.assign(defaultRules(), o.settings.rules || {});
     return o;
   }

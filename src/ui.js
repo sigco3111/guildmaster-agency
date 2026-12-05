@@ -399,7 +399,7 @@
   }
   function panelLog(p) {
     { const rk = S.guildRank(G), rows = [{ n: '우리 길드', r: G.rep, me: 1 }].concat((G.rivals || []).map((r) => ({ n: r.name, r: r.rep }))).sort((a, b) => b.r - a.r);
-      const c = el('div', 'card'); c.innerHTML = `<div class="spread"><b>길드 순위: ${rk}위</b><span class="s">${S.SEASONS[S.seasonOf(G)]} · 계절 의뢰 보수 +40%</span></div>` + rows.map((x, i) => `<div class="s" style="color:${x.me ? 'var(--acc2)' : 'var(--dim)'}">${i + 1}. ${esc(x.n)} · 평판 ${Math.floor(x.r)}</div>`).join('') + '<div class="s" style="margin-top:4px">1위일 때 의뢰 보수 +5%. 평판이 비슷한 경쟁 길드는 게시판의 의뢰를 가로채 간다.</div>';
+      const c = el('div', 'card'); c.innerHTML = `<div class="spread"><b>길드 순위: ${rk}위</b><span class="s">${S.SEASONS[S.seasonOf(G)]} · 계절 의뢰 보수 +40%</span></div>` + rows.map((x, i) => (i < 5 || x.me || Math.abs(i - rk + 1) <= 1) ? `<div class="s" style="color:${x.me ? 'var(--acc2)' : 'var(--dim)'}">${i + 1}. ${esc(x.n)} · 평판 ${Math.floor(x.r)}</div>` : '').join('') + `<div class="s">경쟁 길드 ${rows.length - 1}곳 중 상위와 내 주변만 표시</div><button class="g" data-act="rivals" style="margin-top:6px">길드 대시보드 열기</button>` + '<div class="s" style="margin-top:4px">1위일 때 의뢰 보수 +5%. 평판이 비슷한 경쟁 길드는 게시판의 의뢰를 가로채 간다.</div>';
       if (G.exam) c.appendChild(el('div', 's', `<b style="color:var(--acc2)">승급 시험 중</b>: 의뢰판의 [승급 시험] 의뢰를 성공하면 ${D.TIERS[G.exam.to].name} 등급이 된다.`));
       const rg = el('div', 's'); rg.style.marginTop = '4px'; rg.innerHTML = '지역 신뢰: ' + Object.keys(REGIONS).filter((k) => REGIONS[k].tier <= G.tier).map((k) => `${REGIONS[k].name} Lv${S.regLevel(G, k)}`).join(' · ') + ' (레벨당 보수 +4%)'; c.appendChild(rg); p.appendChild(c);
       if (G.sg) { const sgc = el('div', 'card'); sgc.innerHTML = `<div class="spread"><b>${S.SEASONS[G.sg.se % 4]} 계절 목표</b><span class="s">모두 채우면 보물</span></div>` + G.sg.goals.map((x) => { const d = S.SGOALS.find((y) => y.k === x.k); const cur = Math.max(0, Math.min(x.n, Math.floor(d.cur(G) - x.base))); return `<div class="s" style="color:${x.done ? 'var(--acc2)' : 'var(--fg)'}">${x.done ? '■' : '□'} ${esc(d.name(x.n))} <i>${cur}/${x.n}</i></div>`; }).join(''); p.appendChild(sgc); } }
@@ -469,6 +469,45 @@
       if ((top && dy > 0) || (bot && dy < 0)) e.preventDefault(); }, { passive: false });
   })();
   function closeModal() { lockScroll(false); $('#modal').hidden = true; ui.modal = false; ui.party = null; ui.sel = null; refresh(); }
+
+  // 길드 대시보드: 순위표와 길드별 상세, 우리 길드와의 비교
+  const SPARK = '▁▂▃▄▅▆▇█';
+  const spark = (arr, lo, hi) => arr.map((v) => SPARK[Math.max(0, Math.min(7, Math.round((v - lo) / Math.max(1, hi - lo) * 7)))]).join('');
+  function myGuild() {
+    const ms = G.mercs, lv = ms.length ? ms.reduce((a, m) => a + m.level, 0) / ms.length : 1, w = G.stats.wins, f = G.stats.fails;
+    const ty = Object.keys(G.codex.types || {}).sort((a, b) => G.codex.types[b] - G.codex.types[a])[0] || '';
+    const hr = Object.keys(G.regRep || {}).sort((a, b) => G.regRep[b] - G.regRep[a])[0] || '';
+    return { name: '우리 길드', me: 1, rep: G.rep, mem: ms.length, lv, win: w + f ? w / (w + f) : 0, gold: G.gold, wins: w, fails: f, spec: ty, home: hr, hist: (G.repHist || [G.rep]).slice() };
+  }
+  function rivalsModal() {
+    const all = [myGuild()].concat((G.rivals || []).map((r) => Object.assign({ me: 0 }, r))).sort((a, b) => b.rep - a.rep);
+    const myIdx = all.findIndex((x) => x.me);
+    if (ui.rsel == null || !all.some((x) => x.name === ui.rsel)) ui.rsel = (all[myIdx - 1] || all[myIdx + 1]).name;
+    ui.redraw = (body) => {
+      const me = all.find((x) => x.me), him = all.find((x) => x.name === ui.rsel) || all[0]; body.innerHTML = '';
+      const top = all[0].rep || 1;
+      body.appendChild(el('div', 'card', `<div class="spread"><b>길드 순위 ${myIdx + 1}위 / ${all.length}곳</b><span class="s">평판 ${Math.floor(me.rep)}</span></div><div class="s">경쟁 길드는 용병 개별이 아니라 요약 수치(인원, 평균 레벨, 승률, 금)로만 계산한다. 이름을 눌러 비교 대상을 바꾼다.</div>`));
+      const fmt = (v, k) => k === 'win' ? Math.round(v * 100) + '%' : k === 'lv' ? v.toFixed(1) : String(Math.round(v));
+      const cmp = el('div', 'card'); cmp.innerHTML = `<div class="spread"><b style="color:var(--acc2)">우리</b><b>${esc(him.name)}</b></div>`;
+      [['평판', 'rep'], ['인원', 'mem'], ['평균 레벨', 'lv'], ['승률', 'win'], ['보유 금', 'gold']].forEach(([lb, k]) => {
+        const mx = Math.max(me[k], him[k], k === 'win' ? 1 : .0001), a = me[k] / mx * 100, b = him[k] / mx * 100;
+        cmp.innerHTML += `<div class="s" style="margin-top:6px">${lb} <span style="float:right">${fmt(me[k], k)} : ${fmt(him[k], k)}</span></div><div style="height:6px;background:#2a2118"><div style="height:6px;width:${a}%;background:var(--acc2)"></div></div><div style="height:6px;margin-top:2px;background:#2a2118"><div style="height:6px;width:${b}%;background:#6a7a9a"></div></div>`;
+      });
+      const lo = Math.min(...me.hist, ...him.hist), hi = Math.max(...me.hist, ...him.hist);
+      cmp.innerHTML += `<div class="s" style="margin-top:8px">최근 평판 흐름 (${me.hist.length}일)</div><div style="font-size:15px;letter-spacing:1px;color:var(--acc2)">${spark(me.hist, lo, hi)}</div><div style="font-size:15px;letter-spacing:1px;color:#8a9ab8">${spark(him.hist, lo, hi)}</div>`;
+      const sp = (x) => (x.spec && TYPES[x.spec] ? TYPES[x.spec].name : '-'), hm = (x) => (x.home && REGIONS[x.home] ? REGIONS[x.home].name : '-');
+      cmp.innerHTML += `<div class="s" style="margin-top:8px">주력 의뢰: 우리 ${sp(me)} / ${esc(him.name)} ${sp(him)}</div><div class="s">거점 지역: 우리 ${hm(me)} / ${esc(him.name)} ${hm(him)}</div><div class="s">처리한 의뢰: 우리 ${me.wins}성공 ${me.fails}실패 / ${esc(him.name)} ${him.wins}성공 ${him.fails}실패</div>`;
+      body.appendChild(cmp);
+      body.appendChild(el('h2', '', '순위표'));
+      all.forEach((x, i) => {
+        const tr = x.hist.length > 7 ? x.rep - x.hist[x.hist.length - 8] : 0, d = tr > 0 ? '+' + Math.round(tr) : String(Math.round(tr));
+        const r = el('div', 'card' + (x.name === ui.rsel ? ' favor' : '')); r.style.padding = '8px 10px'; r.dataset.act = 'rsel'; r.dataset.id = x.name; r.style.cursor = 'pointer';
+        r.innerHTML = `<div class="spread"><b style="color:${x.me ? 'var(--acc2)' : 'inherit'}">${i + 1}. ${esc(x.name)}</b><span class="s">평판 ${Math.floor(x.rep)} · 주간 ${d}</span></div><div style="height:4px;margin-top:5px;background:#2a2118"><div style="height:4px;width:${x.rep / top * 100}%;background:${x.me ? 'var(--acc2)' : '#6a7a9a'}"></div></div><div class="s">인원 ${x.mem} · Lv ${x.lv.toFixed(1)} · 승률 ${Math.round(x.win * 100)}%</div>`;
+        body.appendChild(r);
+      });
+    };
+    openModal('길드 대시보드', ui.redraw);
+  }
   function questModal(qid) {
     const q = G.board.find((x) => x.id === qid); if (!q) return;
     ui.party = ui.party && ui.partyQ === qid ? ui.party : []; ui.partyQ = qid;
@@ -649,6 +688,8 @@ MIT License. Copyright (c) 2026 sigco3111.
     switch (a) {
       case 'tab': tab = d.v; buildTabs(); refresh(); break;
       case 'quest': questModal(id); break;
+      case 'rivals': rivalsModal(); break;
+      case 'rsel': ui.rsel = d.id; ui.redraw($('#modal .sheet > div:last-child')); break;
       case 'watch': ui.watch = id; tab = 'map'; buildTabs(); refresh(); break;
       case 'pick': { const i = ui.party.indexOf(id); if (i >= 0) ui.party.splice(i, 1); else ui.party.push(id); sfx('select', .3); ui.redraw($('#modal .sheet > div:last-child')); break; }
       case 'auto': { const q = G.board.find((x) => x.id === ui.partyQ); const bp = S.bestParty(G, q, S.idleMercs(G).concat(G.mercs.filter((m) => m.status === 'resting' && m.hp > 5)), S.riskTarget(G)); if (bp) ui.party = bp.ids.slice(); else toast('편성할 용병이 모자란다', 'warn'); ui.redraw($('#modal .sheet > div:last-child')); break; }
