@@ -192,6 +192,20 @@
       const ty = c.h - 5, x0 = 24, x1 = c.w - 24, X = (tt) => Math.round(x0 + clamp(tt / P.T, 0, 1) * (x1 - x0));
       for (let x = x0; x <= x1; x += 2) px(c, x, ty, 0x4a3d2c);
       P.strikes.forEach((s) => { const x = X(s.t), col = s.final ? 0xffd23a : s.enemyAtk ? 0xff6a5a : s.miss ? 0x8a8a8a : 0x6ab0ff, done = t >= s.t; px(c, x, ty - 1, col); px(c, x, ty, col); px(c, x, ty + 1, col); if (done) { px(c, x - 1, ty, col); px(c, x + 1, ty, col); } });
+      // 승세 그래프: 타격마다 아군이 준 피해는 올리고 적이 준 피해는 내려 흐름을 선으로 보여준다 (선이 중앙선을 넘으면 역전)
+      let adv = 0, tot = 0; const pts = [{ t: 0, v: 0 }];
+      P.strikes.forEach((s) => { if (s.miss) return; const d = s.dmg || 4; tot += d; adv += s.enemyAtk ? -d : d; pts.push({ t: s.t, v: adv }); });
+      if (tot > 0 && pts.length > 2) {
+        const gy = ty - 12, gh = 6; let prev = null;
+        for (let x = x0; x <= x1; x++) {
+          const tt = (x - x0) / (x1 - x0) * P.T; if (tt > t) break;
+          let v = 0; for (const p of pts) { if (p.t <= tt) v = p.v; else break; }
+          const y = Math.round(gy - clamp(v / tot, -1, 1) * gh);
+          if (prev !== null) for (let yy = Math.min(prev, y); yy <= Math.max(prev, y); yy++) px(c, x, yy, v >= 0 ? 0x6ab0ff : 0xff6a5a); else px(c, x, y, 0xffffff);
+          prev = y;
+        }
+        for (let x = x0; x <= x1; x += 4) px(c, x, gy, 0x4a3d2c);
+      }
       const hx = X(t); px(c, hx, ty - 3, 0xffffff); px(c, hx - 1, ty - 4, 0xffffff); px(c, hx + 1, ty - 4, 0xffffff);
     }
     // 들어오고 나갈 때 디더 페이드
