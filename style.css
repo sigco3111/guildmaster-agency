@@ -87,3 +87,15 @@ html,body{overflow-anchor:none;scroll-behavior:auto}
 @media (max-width:420px){#top{padding:6px 4px;gap:2px}.res{padding:0 4px}.res b{font-size:14px}.ctl{gap:2px}.ctl button{min-width:34px;padding:4px 5px;font-size:13px}}
 
 .card.favor{border-left:3px solid var(--acc2)}
+
+@media (pointer:coarse){button,button.sm,#top button{min-height:44px;min-width:44px}#tabs button{min-height:48px}}
+[role=button]:focus-visible,button:focus-visible{outline:2px solid var(--acc2);outline-offset:1px}
+/* dark scrollbars everywhere */
+html,*{scrollbar-width:thin;scrollbar-color:#7a6535 #0d0c0b}
+@supports not (scrollbar-color:auto){
+*::-webkit-scrollbar{width:8px;height:8px}
+*::-webkit-scrollbar-track{background:#0d0c0b}
+*::-webkit-scrollbar-thumb{background:#7a6535;border:1px solid #0d0c0b}
+*::-webkit-scrollbar-thumb:hover{background:#d9a441}
+*::-webkit-scrollbar-corner{background:#0d0c0b}}
+@media (pointer:coarse){html,*{scrollbar-width:thin}}
