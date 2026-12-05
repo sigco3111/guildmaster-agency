@@ -85,3 +85,5 @@ html,body{overflow-anchor:none;scroll-behavior:auto}
 /* 좁은 폰 화면: 상단 줄바꿈 방지 */
 .ctl button,.res b,.res i{white-space:nowrap}
 @media (max-width:420px){#top{padding:6px 4px;gap:2px}.res{padding:0 4px}.res b{font-size:14px}.ctl{gap:2px}.ctl button{min-width:34px;padding:4px 5px;font-size:13px}}
+
+.card.favor{border-left:3px solid var(--acc2)}
