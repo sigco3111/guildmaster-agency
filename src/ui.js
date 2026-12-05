@@ -296,7 +296,11 @@
   function questCard(q) {
     const T_ = TYPES[q.type], R_ = REGIONS[q.region];
     const idle = S.idleMercs(G); const bp = idle.length >= q.min ? S.bestParty(G, q, idle, S.riskTarget(G)) : null;
-    const hint = bp ? `<span class="${clsOf(bp.e ? bp.e.cls : 'mid')}">추천 편성 ${bp.e ? bp.e.label : ''}</span>` : '<span class="r-warn">쉬는 용병 부족</span>';
+    let od = null;
+    if (bp) { const key = q.id + '@' + Math.floor(G.t / 360) + ':' + bp.ids.join(','); ui.oddsC = ui.oddsC || {}; od = ui.oddsC[key] || (ui.oddsC[key] = S.odds(G, q, bp.ids)); }
+    const pct = od ? Math.round(od.win * 100) : 0;
+    const hint = bp ? `<span class="${clsOf(bp.e ? bp.e.cls : 'mid')}">성공 ${pct}% · ${bp.e ? bp.e.label : ''}</span>` : '<span class="r-warn">쉬는 용병 부족</span>';
+    const _u = 0;
     const c = el('div', 'card tap', `<div class="t"><span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div>
       <div class="s">${T_.icon} ${T_.name} · ${R_.name} · ${q.min}~${q.max}명 · ${fmtDur(q.dur)} · 만료 ${Math.max(0, q.expire)}일</div>
       <div class="spread"><span class="s">금 ${q.gold} · 평판 ${q.rep}${q.mats ? ' · 재료 ' + q.mats : ''}</span>${hint}</div>`);

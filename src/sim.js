@@ -680,6 +680,15 @@
     const injured = Object.keys(down).map(Number);
     return { result, hp, down: injured, rewards, xp, events, dur, clientHp: round(clientHp), score: +avg.toFixed(2) };
   }
+  // 같은 파티로 시드를 바꿔 여러 번 돌려 본 성공 비율(승률). 상태는 건드리지 않는다
+  function odds(s, q, ids, n) {
+    n = n || 48; let ok = 0, gr = 0, fl = 0;
+    for (let i = 0; i < n; i++) {
+      const r = resolve(s, Object.assign({}, q, { seed: (q.seed + (i + 1) * 7919) >>> 0 }), ids).result;
+      if (r === 'success' || r === 'great') ok++; if (r === 'great') gr++; if (r === 'fail') fl++;
+    }
+    return { win: ok / n, great: gr / n, fail: fl / n };
+  }
   function expDuration(s, q, members) {
     const sp = members.reduce((a, m) => a + stats(m, s).spd, 0) / Math.max(1, members.length);
     const lvl = members.reduce((a, m) => a + m.level, 0) / members.length;
@@ -1126,7 +1135,7 @@
     return o;
   }
 
-  const api = { rng, hash, newGame, tick, stats, estimate, riskLabel, resolve, dispatch, hire, retire, upgradeFacility, learnSkill, upgradeGear, setTraining,
+  const api = { rng, hash, newGame, tick, stats, estimate, odds, riskLabel, resolve, dispatch, hire, retire, upgradeFacility, learnSkill, upgradeGear, setTraining,
     bestParty, idleMercs, mercById, expressionOf, xpNeed, wageOf, hireCost, gearCost, rosterCap, matCap, facCost, boardCap, candCap, skillBonus, serialize, load, tierOf, decide, SGOALS, TREASURES, craft, classOptions, changeClass, tre, seasonOf, SEASONS, regLevel, guildRank, EVENTS: EV, catchUp, defaultRules,
     refreshBoard, refreshCands, autopilot, canDispatch, riskTarget, expDuration, partyMembers, DAY, HOUR, LEVEL_CAP, checkAch, setExpr, pushLog };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMSim = api;
