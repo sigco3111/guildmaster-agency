@@ -299,7 +299,7 @@
     const idle = S.idleMercs(G); const bp = idle.length >= q.min ? S.bestParty(G, q, idle, S.riskTarget(G)) : null;
     let od = null;
     if (bp) { const key = q.id + '@' + Math.floor(G.t / 360) + ':' + bp.ids.join(','); ui.oddsC = ui.oddsC || {}; od = ui.oddsC[key] || (ui.oddsC[key] = S.odds(G, q, bp.ids)); }
-    const hint = bp ? `<span class="${clsOf(bp.e ? bp.e.cls : 'mid')}">${oddsTxt(od)} · ${bp.e ? bp.e.label : ''}</span>` : '<span class="r-warn">쉬는 용병 부족</span>';
+    const hint = bp ? `<span class="${clsOf(od.win >= .7 ? 'good' : od.win >= .4 ? 'mid' : od.win >= .15 ? 'warn' : 'bad')}">${oddsTxt(od)} · ${bp.e ? bp.e.label : ''}</span>` : '<span class="r-warn">쉬는 용병 부족</span>';
     const _u = 0;
     const c = el('div', 'card tap', `<div class="t"><span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div>
       <div class="s">${T_.icon} ${T_.name} · ${R_.name} · ${q.min}~${q.max}명 · ${fmtDur(q.dur)} · 만료 ${Math.max(0, q.expire)}일</div>
