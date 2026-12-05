@@ -170,9 +170,9 @@
   function setExpr(m, name, s, mins) { m.expr = name; m.exprUntil = s.t + (mins || DAY * .6); }
 
   // ---------- 의뢰 ----------
-  const CLIENTS_ESCORT = ['상인 일행', '순례자', '약사', '밀사', '캐러밴'];
-  const SITES = ['옛 제단', '버려진 야영지', '무너진 탑', '수상한 입구', '이끼 낀 비석'];
-  const CLIENTS_RESCUE = ['붙잡힌 농부', '납치된 학자', '실종된 견습생', '포로가 된 상인'];
+  const CLIENTS_ESCORT = ['상인 일행', '순례자', '약사', '밀사', '캐러밴', '떠돌이 악사단', '왕실 서기관', '대장장이 도제'];
+  const SITES = ['옛 제단', '버려진 야영지', '무너진 탑', '수상한 입구', '이끼 낀 비석', '잠긴 지하실', '속이 빈 고목', '불탄 방앗간', '별이 새겨진 돌문'];
+  const CLIENTS_RESCUE = ['붙잡힌 농부', '납치된 학자', '실종된 견습생', '포로가 된 상인', '길 잃은 양치기', '다친 약초꾼'];
 
   function allowedRanks(tier) {
     return { min: Math.max(0, tier - 1), max: Math.min(5, tier + 1) };
