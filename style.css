@@ -82,3 +82,6 @@ html,body{overflow-anchor:none;scroll-behavior:auto}
 .agrid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:8px 0}.acell{background:var(--p1);border:1px solid var(--line);padding:6px 4px;text-align:center}.acell span{display:block;color:var(--dim);font-size:11px}.acell b{font-weight:400;color:var(--acc2);font-size:15px}
 .card.decide{border-color:var(--acc);background:var(--p2)}.card.decide .row .g{flex:1 1 45%;text-align:left}
 .card.dim{opacity:.7}
+/* 좁은 폰 화면: 상단 줄바꿈 방지 */
+.ctl button,.res b,.res i{white-space:nowrap}
+@media (max-width:420px){#top{padding:6px 4px;gap:2px}.res{padding:0 4px}.res b{font-size:14px}.ctl{gap:2px}.ctl button{min-width:34px;padding:4px 5px;font-size:13px}}
