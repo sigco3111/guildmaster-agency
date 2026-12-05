@@ -186,6 +186,11 @@
     if (s.rivals && s.rivals.length) return; const R = rnd(s); const names = RIVAL_NAMES.slice(), pick = () => names.splice(R.int(names.length), 1)[0];
     s.rivals = [{ name: pick(), rep: 6, k: .9 + R() * .25, seen: 0 }, { name: pick(), rep: 10, k: 1.05 + R() * .25, seen: 0 }];
   }
+  // 지역 소문: 4일마다 한 지역에 소문이 돌아 그 지역 의뢰 보수와 평판이 오른다 (난수열을 건드리지 않게 해시로만 고른다)
+  function hotRegion(s) {
+    const regs = REGION_IDS.filter(r => REGIONS[r].tier <= s.tier);
+    return regs[hash('hot' + Math.floor(s.day / 4)) % regs.length];
+  }
   function genQuest(s, R, capRank) {
     const type = R.pick(TYPE_IDS);
     const regs = REGION_IDS.filter(r => REGIONS[r].tier <= s.tier);
@@ -219,6 +224,7 @@
     } else if (R.chance(.2)) {
       const se = seasonOf(s); Q.season = se; Q.title = '[' + SEASONS[se] + '] ' + Q.title; Q.gold = round(Q.gold * 1.4); Q.rep = round(Q.rep * 1.5);
     }
+    if (!Q.exped && region === hotRegion(s)) { Q.hot = 1; Q.title = '[소문] ' + Q.title; Q.gold = round(Q.gold * 1.2); Q.rep = round(Q.rep * 1.3); }
     Q.gold = round(Q.gold); Q.mats = round(Q.mats); Q.rep = round(Q.rep); Q.dur = round(Q.dur);
     return Q;
   }
@@ -1135,7 +1141,7 @@
     return o;
   }
 
-  const api = { rng, hash, newGame, tick, stats, estimate, odds, riskLabel, resolve, dispatch, hire, retire, upgradeFacility, learnSkill, upgradeGear, setTraining,
+  const api = { rng, hash, hotRegion, newGame, tick, stats, estimate, odds, riskLabel, resolve, dispatch, hire, retire, upgradeFacility, learnSkill, upgradeGear, setTraining,
     bestParty, idleMercs, mercById, expressionOf, xpNeed, wageOf, hireCost, gearCost, rosterCap, matCap, facCost, boardCap, candCap, skillBonus, serialize, load, tierOf, decide, SGOALS, TREASURES, craft, classOptions, changeClass, tre, seasonOf, SEASONS, regLevel, guildRank, EVENTS: EV, catchUp, defaultRules,
     refreshBoard, refreshCands, autopilot, canDispatch, riskTarget, expDuration, partyMembers, DAY, HOUR, LEVEL_CAP, checkAch, setExpr, pushLog };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMSim = api;
