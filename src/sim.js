@@ -347,6 +347,8 @@
     { id: 'whet', name: '명장의 숫돌', how: 'craft', gold: 400, mats: 60, key: 'xp', val: .05, desc: '경험치 +5%' },
     { id: 'bell', name: '길드 종', how: 'craft', gold: 500, mats: 70, key: 'rep', val: .05, desc: '평판 획득 +5%' },
     { id: 'chest', name: '대형 보관함', how: 'craft', gold: 600, mats: 40, key: 'cap', val: 40, desc: '재료 보관 +40' },
+    { id: 'flask', name: '치유사의 약병', how: 'craft', gold: 450, mats: 55, key: 'inj', val: .08, desc: '부상 회복 기간 -8%' },
+    { id: 'compass', name: '탐험가의 나침반', how: 'craft', gold: 700, mats: 80, key: 'gold', val: .03, desc: '의뢰 보수 +3%' },
     { id: 'crown', name: '낡은 왕관', how: 'found', key: 'rep', val: .05, desc: '평판 획득 +5%' },
     { id: 'lamp', name: '꺼지지 않는 등불', how: 'found', key: 'pow', val: .02, desc: '파티 전투력 +2%' },
     { id: 'fang', name: '용의 송곳니', how: 'found', key: 'gold', val: .03, desc: '의뢰 보수 +3%' },
