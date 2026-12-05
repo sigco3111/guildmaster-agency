@@ -119,13 +119,30 @@
   }
   const doorPuff = () => emitters.push(Object.assign(new T.Light.Emitter('dust', DOOR.x, DOOR.y + 28, Math.floor(Math.random() * 999)), { ttl: 1 }));
   let hallSig = '';
+  // 스마트 오브젝트: 장소마다 자리 수와 머무는 시간이 있고, 쉬는 용병은 성격(이름 해시), 거리, 붐비는 정도, 방금 갔던 곳을 점수로 따져 다음 장소를 고른다
+  function hallSpots() {
+    const sp = [{ id: 'board', x: BOARD.x + 8, y: BOARD.y + 20, cap: 2, d: [3, 6] }, { id: 'chest', x: 198, y: 88, cap: 1, d: [2, 4] }, { id: 'well', x: 220, y: 86, cap: 2, d: [2, 5] }];
+    for (let t = 0; t < Math.min(4, G.fac.tavern || 0); t++) sp.push({ id: 'table' + t, x: 150 + t * 30 + 9, y: 214, cap: 1, d: [6, 11] });
+    return sp;
+  }
+  function hallPick(m, h) {
+    const spots = hallSpots(); let best = null, bs = -9;
+    spots.forEach((o) => {
+      const crowd = [...hallM.values()].filter((k) => k !== h && k.spot === o.id).length;
+      const taste = (S.hash ? S.hash(m.id + o.id) % 100 : 50) / 100;
+      const sc = taste * 1.2 - Math.hypot(o.x - h.x, o.y - h.y) / 260 - (crowd >= o.cap ? 2.5 : crowd * .3) - (h.spot === o.id ? .9 : 0) + Math.random() * .35;
+      if (sc > bs) { bs = sc; best = o; }
+    });
+    if (best && bs > -.2 && Math.random() < .8) { h.spot = best.id; h.tx = best.x + (Math.random() * 6 - 3); h.ty = best.y; h.wt = best.d[0] + Math.random() * (best.d[1] - best.d[0]) + 1.5; }
+    else { h.spot = null; h.tx = 120 + Math.random() * 120; h.ty = 98 + Math.random() * 90; h.wt = 2 + Math.random() * 4; }
+  }
   function updateHall(dt) {
     const sig = JSON.stringify(G.fac) + G.tier; if (sig !== hallSig) { hallSig = sig; buildHall(); }
     const alive = new Set();
     G.mercs.forEach((m, idx) => {
       if (m.status === 'away') return; alive.add(m.id);
       let h = hallM.get(m.id);
-      if (!h) { const back = wasAway.has(m.id); wasAway.delete(m.id); const ix = back ? DOOR.x + (Math.random() * 8 - 4) : 120 + Math.random() * 120, iy = back ? DOOR.y + 26 : 100 + Math.random() * 90; if (back) doorPuff(); h = { x: ix, y: iy, tx: ix, ty: iy, wt: 0, anim: 'idle', fr: 0, ft: 0, mode: 'idle' }; hallM.set(m.id, h); }
+      if (!h) { const back = wasAway.has(m.id); wasAway.delete(m.id); const ix = back ? DOOR.x + (Math.random() * 8 - 4) : 120 + Math.random() * 120, iy = back ? DOOR.y + 26 : 100 + Math.random() * 90; if (back) doorPuff(); h = { x: ix, y: iy, tx: ix, ty: iy, wt: 0, anim: 'idle', fr: 0, ft: 0, mode: 'idle' }; hallM.set(m.id, h); window.__hall = hallM; }
       const home = homeOf(m, idx);
       h.dead = false;
       if (home) { if (h.mode !== home.mode) { h.mode = home.mode; h.tx = home.x; h.ty = home.y; } h.home = home; }
@@ -133,7 +150,7 @@
       const dx = h.tx - h.x, dy = h.ty - h.y, dist = Math.hypot(dx, dy);
       if (dist > 1.5) { const sp = 34 * dt; h.x += dx / dist * Math.min(sp, dist); h.y += dy / dist * Math.min(sp, dist); h.anim = 'walk'; }
       else if (h.home) { h.anim = h.home.anim; }
-      else { h.anim = 'idle'; h.wt -= dt; if (h.wt <= 0) { h.wt = 2 + Math.random() * 5; if (Math.random() < .55) { h.tx = 120 + Math.random() * 120; h.ty = 98 + Math.random() * 90; } } }
+      else { h.anim = 'idle'; h.wt -= dt; if (h.wt <= 0) hallPick(m, h); }
       h.ft += dt; const fps = h.anim === 'walk' ? 7 : h.anim === 'attack' ? 6 : 3; h.fr = Math.floor(h.ft * fps);
     });
     hallM.forEach((h, id) => { if (!alive.has(id)) { const m = S.mercById(G, id); if (m && m.status === 'away') { h.tx = DOOR.x; h.ty = DOOR.y + 24; h.home = null; h.mode = 'leave'; ghosts.set(id, { m, h }); wasAway.add(id); } hallM.delete(id); } });
