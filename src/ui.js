@@ -602,6 +602,7 @@ MIT License. Copyright (c) 2026 sigco3111.
     const rv = e.out.events.find((v) => v.kind === 'return'); const atEnd = rv && gT >= e.start + rv.at - 40; const moving = !atEnd && !evNow && pr < 1 && leg !== 1;
     const dir = (b[0] < a[0] ? -1 : 1) * (leg === 2 ? -1 : 1); const dist = (leg === 0 ? pr / tf : leg === 1 ? 1 : 1 + (pr - (1 - tf)) / tf) * total * 16; // 걸은 거리로 걸음 프레임을 정해 발이 미끄러지지 않게
     ms.forEach((m, k) => { const mo = mobj(m); const anim = atEnd ? (e.out.result === 'fail' ? 'hit' : e.out.result === 'partial' ? 'idle' : 'victory') : evNow ? 'attack' : moving ? 'walk' : 'idle'; const n = P.animFrames(mo, anim) || 1; const fr2 = anim === 'walk' ? Math.floor((dist + k * 3) / 5) % n : Math.floor(mapT * (anim === 'attack' ? 7 : 4)) % n; const sp = sprite(mo, m.id, anim, fr2, S.expressionOf(m, G)); const bob = anim === 'walk' ? ((Math.floor((dist + k * 3) / 5) % 2) ? 0 : -1) : 0; const ox = -16 - (k % 2) * 12 * dir + (k > 1 ? 6 : 0) * dir + (dir < 0 ? 0 : 0); stampF(c, sp, x0 + ox, y0 - 28 - Math.floor(k / 2) * 10 + (k % 2) * 4 + bob, dir < 0); });
+    window.__mp = { leg, pr, tf, evNow, atEnd, total };
     // 목적지 체류: 파티 곁에 작은 모닥불과 불씨(픽셀 직접 찍기)
     if (leg === 1 && !atEnd) {
       const fx = Math.round(x0 + (x0 > MW * 8 ? -34 : 34)), fy = Math.round(y0 - 4); const put = (x, y, col) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < c.w && y < c.h) c.px[y * c.w + x] = col; };
