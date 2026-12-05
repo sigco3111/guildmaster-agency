@@ -64,10 +64,20 @@
     // 적 공격: ev.dmg를 그대로, 한 번에 최대 2명만(공격권)
     const dm = (ev.dmg || []).filter(([id]) => ps.some((p) => p.mid === id));
     const K = dm.length, endAt = fail ? t : Math.max(lastKill, 1.4);
+    // 어그로: 아군이 때린 만큼 그 적의 위협 수치가 쌓인다. 맞은 적이 때린 아군에게 되갚는다(표적은 시뮬이 정한 대로)
+    const threat = {}; P.strikes.forEach((s0) => { if (s0.enemyHit) { const k0 = s0.b.id; threat[k0] = threat[k0] || {}; threat[k0][s0.a.mid] = (threat[k0][s0.a.mid] || 0) + 1; } });
+    // 공격권: 동시에 덤비는 적은 최대 2마리. 적이 셋 이상이면 간격을 좁혀 겹치게 한다
+    const tok = root.GMMonster && root.GMMonster.attackToken ? root.GMMonster.attackToken(2) : { take: () => true };
+    const lastUse = {}, gap = es.length >= 3 ? .32 : .95;
     dm.forEach(([id, d], k) => {
-      let at = Math.min(1.3 + k * .95, endAt - .3 - .5 * (K - 1 - k)); at = Math.max(.8, at);
+      let at = Math.min(1.3 + k * gap, endAt - .3 - .5 * (K - 1 - k)); at = Math.max(.8, at);
       const cand = es.filter((e) => e.dead < 0 || e.dead > at + .05);
-      const att = (cand.length ? cand : es).sort((a, b) => ((k + a.slot) % es.length) - ((k + b.slot) % es.length))[0];
+      const pool = cand.length ? cand : es;
+      // 유틸리티 점수: 위협 + 슬롯 순서 가산 - 방금 공격한 적 감점
+      const score = (e) => ((threat[e.id] || {})[id] || 0) * 2 + (e.mon && e.mon.rank !== 'minion' ? .5 : 0) - (lastUse[e.id] !== undefined ? Math.max(0, 1.2 - (at - lastUse[e.id])) : 0) - ((k + e.slot) % es.length) * .01;
+      const att = pool.slice().sort((a, b) => score(b) - score(a))[0];
+      let guard = 0; while (!tok.take(at, .45, att.id) && guard++ < 30) at += .1;
+      lastUse[att.id] = at;
       const tg = ps.find((p) => p.mid === id);
       P.strikes.push({ t: at, a: att, b: tg, dmg: d, enemyAtk: true });
     });
