@@ -187,6 +187,13 @@
     P.texts.forEach((x) => { const age = t - x.t; if (age >= 0 && age < x.d) labels.push({ s: x.s, x: x.x, y: x.y - age * 8, c: x.c }); });
     if (P.phase) labels.push({ s: (P.phase || '') + ' · ' + QL[P.q][0], x: W / 2, y: 12, c: QL[P.q][1], top: true });
     if (shake > .2) { const r = rng(Math.round(t * 60)), dx = Math.round((r() - .5) * 2 * shake), dy = Math.round((r() - .5) * 2 * shake); const src = c.px.slice(); c.px.fill(0x0b0906); for (let y = 0; y < c.h; y++) { const ty = y + dy; if (ty < 0 || ty >= c.h) continue; for (let x = 0; x < c.w; x++) { const tx = x + dx; if (tx < 0 || tx >= c.w) continue; c.px[ty * c.w + tx] = src[y * c.w + x]; } } }
+    // 턴 타임라인: 아래 얇은 띠에 타격 순서를 찍고 현재 시각을 흰 점으로 보여준다 (파랑=아군, 빨강=적, 금색=마지막 일격)
+    if (P.strikes.length && P.T > 0) {
+      const ty = c.h - 5, x0 = 24, x1 = c.w - 24, X = (tt) => Math.round(x0 + clamp(tt / P.T, 0, 1) * (x1 - x0));
+      for (let x = x0; x <= x1; x += 2) px(c, x, ty, 0x4a3d2c);
+      P.strikes.forEach((s) => { const x = X(s.t), col = s.final ? 0xffd23a : s.enemyAtk ? 0xff6a5a : s.miss ? 0x8a8a8a : 0x6ab0ff, done = t >= s.t; px(c, x, ty - 1, col); px(c, x, ty, col); px(c, x, ty + 1, col); if (done) { px(c, x - 1, ty, col); px(c, x + 1, ty, col); } });
+      const hx = X(t); px(c, hx, ty - 3, 0xffffff); px(c, hx - 1, ty - 4, 0xffffff); px(c, hx + 1, ty - 4, 0xffffff);
+    }
     // 들어오고 나갈 때 디더 페이드
     const fi = clamp(1 - t / .3, 0, 1), fo = clamp(1 - (P.T - t) / .3, 0, 1), f = Math.max(fi, fo);
     if (f > 0) for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (dith(x, y) < f) c.px[y * c.w + x] = 0x0b0906;
