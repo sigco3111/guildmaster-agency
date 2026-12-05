@@ -69,4 +69,4 @@ cd guildmaster-agency && python3 -m http.server 8000
 ## 라이선스와 크레딧
 
 - 게임 코드: MIT (c) 2026 sigco3111. `LICENSE` 참고.
-- pixmerc (MIT), pixelfx-ko, 갈무리 Galmuri (SIL OFL 1.1). 자세한 내용은 [CREDITS.md](CREDITS.md)와 게임 안 `설정 > 크레딧`.
+- pixmerc (MIT), pixelfx-ko, pixelcore (MIT, 시험용 샘플), 갈무리 Galmuri (SIL OFL 1.1). 자세한 내용은 [CREDITS.md](CREDITS.md)와 게임 안 `설정 > 크레딧`.
