@@ -304,7 +304,7 @@
     const c = el('div', 'card tap', `<div class="t"><span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div>
       <div class="s">${T_.icon} ${T_.name} · ${R_.name} · ${q.min}~${q.max}명 · ${fmtDur(q.dur)} · 만료 ${Math.max(0, q.expire)}일</div>
       <div class="spread"><span class="s">금 ${q.gold} · 평판 ${q.rep}${q.mats ? ' · 재료 ' + q.mats : ''}</span>${hint}</div>`);
-    c.dataset.act = 'quest'; c.dataset.id = q.id; return c;
+    c.dataset.act = 'quest'; c.dataset.id = q.id; c.dataset.od = od ? od.win : -1; return c;
   }
   function panelQuest(p) {
     const mode = G.settings.mode;
@@ -333,7 +333,8 @@
     });
     p.appendChild(el('h2', '', '의뢰판 (' + G.board.length + '/' + S.boardCap(G) + ')'));
     if (!G.board.length) p.appendChild(el('div', 'card s', '새 의뢰를 기다리는 중이다.'));
-    G.board.forEach((q) => p.appendChild(questCard(q)));
+    const cards = G.board.map((q) => questCard(q));
+    cards.sort((a, b) => (+b.dataset.od || -1) - (+a.dataset.od || -1)).forEach((c) => p.appendChild(c));
   }
   function statusText(m) {
     if (m.status === 'away') return '출정 중'; if (m.status === 'injured') return '부상'; if (m.status === 'resting') return '휴식'; if (m.training) return '훈련'; return '대기';
