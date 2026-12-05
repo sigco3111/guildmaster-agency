@@ -687,7 +687,7 @@
       const r = resolve(s, Object.assign({}, q, { seed: (q.seed + (i + 1) * 7919) >>> 0 }), ids).result;
       if (r === 'success' || r === 'great') ok++; if (r === 'great') gr++; if (r === 'fail') fl++;
     }
-    return { win: ok / n, great: gr / n, fail: fl / n };
+    return { win: ok / n, great: gr / n, fail: fl / n, n, wins: ok };
   }
   function expDuration(s, q, members) {
     const sp = members.reduce((a, m) => a + stats(m, s).spd, 0) / Math.max(1, members.length);

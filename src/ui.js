@@ -293,13 +293,13 @@
     p.style.minHeight = p.offsetHeight + 'px'; ui.lastHtml = html; p.innerHTML = ''; while (tmp.firstChild) p.appendChild(tmp.firstChild); window.scrollTo(0, y); p.style.minHeight = '';
     const slot = $('#mapslot'); if (slot) slot.appendChild(mapCanvas());
   }
+  function oddsTxt(od) { return od.wins === 0 ? `시뮬 ${od.n}회 중 0회 성공` : `시뮬 추정 성공 ${Math.round(od.win * 100)}%`; }
   function questCard(q) {
     const T_ = TYPES[q.type], R_ = REGIONS[q.region];
     const idle = S.idleMercs(G); const bp = idle.length >= q.min ? S.bestParty(G, q, idle, S.riskTarget(G)) : null;
     let od = null;
     if (bp) { const key = q.id + '@' + Math.floor(G.t / 360) + ':' + bp.ids.join(','); ui.oddsC = ui.oddsC || {}; od = ui.oddsC[key] || (ui.oddsC[key] = S.odds(G, q, bp.ids)); }
-    const pct = od ? Math.round(od.win * 100) : 0;
-    const hint = bp ? `<span class="${clsOf(bp.e ? bp.e.cls : 'mid')}">성공 ${pct}% · ${bp.e ? bp.e.label : ''}</span>` : '<span class="r-warn">쉬는 용병 부족</span>';
+    const hint = bp ? `<span class="${clsOf(bp.e ? bp.e.cls : 'mid')}">${oddsTxt(od)} · ${bp.e ? bp.e.label : ''}</span>` : '<span class="r-warn">쉬는 용병 부족</span>';
     const _u = 0;
     const c = el('div', 'card tap', `<div class="t"><span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div>
       <div class="s">${T_.icon} ${T_.name} · ${R_.name} · ${q.min}~${q.max}명 · ${fmtDur(q.dur)} · 만료 ${Math.max(0, q.expire)}일</div>
@@ -459,7 +459,8 @@
       body.appendChild(el('div', 'card', `<div class="t"><span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div><div class="s">${T_.icon} ${T_.name} · ${REGIONS[q.region].name} · 상대: ${esc(q.enemy)}${q.client ? ' · 의뢰인: ' + esc(q.client) : ''}</div>
         <div class="s">${T_.desc}</div><div class="s">보수 금 ${q.gold} · 평판 ${q.rep}${q.mats ? ' · 재료 ' + q.mats : ''} · ${fmtDur(q.dur)} · ${q.min}~${q.max}명</div>`));
       const est = ui.party.length ? S.estimate(G, q, ui.party) : null;
-      body.appendChild(el('div', 'card', est ? `예상 위험 <b class="${clsOf(est.cls)}">${est.label}</b> <span class="s">(${est.ratio.toFixed(2)})</span>` : '<span class="s">용병을 골라라.</span>'));
+      let pod = null; if (est && ui.party.length >= q.min && ui.party.length <= q.max) { const k = q.id + '@' + ui.party.slice().sort().join(',') + ':' + Math.floor(G.t / 360); ui.oddsC = ui.oddsC || {}; pod = ui.oddsC[k] || (ui.oddsC[k] = S.odds(G, q, ui.party)); }
+      body.appendChild(el('div', 'card', est ? `예상 위험 <b class="${clsOf(est.cls)}">${est.label}</b> <span class="s">(${est.ratio.toFixed(2)})</span>${pod ? `<div class="s">${oddsTxt(pod)} <span style="opacity:.7">· 같은 파티를 ${pod.n}번 돌려 본 값, 실제 결과는 다를 수 있다</span></div>` : ''}` : '<span class="s">용병을 골라라.</span>'));
       const idle = G.mercs.filter((m) => m.status === 'idle' || m.status === 'resting');
       idle.forEach((m) => {
         const on = ui.party.includes(m.id); const r = el('div', 'party-pick' + (on ? ' on' : '')); r.appendChild(faceEl(m)); r.firstChild.style.width = '32px'; r.firstChild.style.height = '32px';
