@@ -597,7 +597,7 @@ MIT License. Copyright (c) 2026 sigco3111.
     const tf = Math.min(.42, total * 16 / 8 / Math.max(1, e.end - e.start)); const leg = pr < tf ? 0 : pr < 1 - tf ? 1 : 2; const pos = leg === 0 ? pr / tf * total : leg === 1 ? total : (1 - (pr - (1 - tf)) / tf) * total; const i0 = Math.min(total - 1, Math.floor(pos)), fq = Math.min(1, pos - i0);
     const a = mc.path[Math.max(0, i0)], b = mc.path[Math.min(total, i0 + 1)];
     const c = new P.Canvas(MW * 16, MH * 16); c.px.set(fr.px);
-    const ms = S.partyMembers(G, e.ids); const x0 = (a[0] + (b[0] - a[0]) * fq) * 16 + 8, y0 = (a[1] + (b[1] - a[1]) * fq) * 16 + 14;
+    const ms = S.partyMembers(G, e.ids); const x0 = Math.min(MW * 16 - 34, Math.max(34, (a[0] + (b[0] - a[0]) * fq) * 16 + 8)), y0 = (a[1] + (b[1] - a[1]) * fq) * 16 + 14;
     const evNow = e.out.events.some((v) => v.kind !== 'depart' && v.kind !== 'return' && Math.abs(e.start + v.at - gT) < 14);
     const rv = e.out.events.find((v) => v.kind === 'return'); const atEnd = rv && gT >= e.start + rv.at - 40; const moving = !atEnd && !evNow && pr < 1 && leg !== 1;
     const dir = (b[0] < a[0] ? -1 : 1) * (leg === 2 ? -1 : 1); const dist = (leg === 0 ? pr / tf : leg === 1 ? 1 : 1 + (pr - (1 - tf)) / tf) * total * 16; // 걸은 거리로 걸음 프레임을 정해 발이 미끄러지지 않게
