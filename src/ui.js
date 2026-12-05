@@ -304,7 +304,7 @@
     const c = el('div', 'card tap', `<div class="t"><span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div>
       <div class="s">${T_.icon} ${T_.name} · ${R_.name} · ${q.min}~${q.max}명 · ${fmtDur(q.dur)} · 만료 ${Math.max(0, q.expire)}일</div>
       <div class="spread"><span class="s">금 ${q.gold} · 평판 ${q.rep}${q.mats ? ' · 재료 ' + q.mats : ''}</span>${hint}</div>`);
-    c.dataset.act = 'quest'; c.dataset.id = q.id; c.dataset.od = od ? od.win : -1; return c;
+    c.dataset.act = 'quest'; c.dataset.id = q.id; c.dataset.od = od ? od.win : -1; if (od && od.win >= .5) c.classList.add('favor'); return c;
   }
   function panelQuest(p) {
     const mode = G.settings.mode;
