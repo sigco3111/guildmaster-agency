@@ -423,6 +423,20 @@
     while (goals.length < 3) { const d = pool.splice(R.int(pool.length), 1)[0]; goals.push({ k: d.k, n: d.n(s.tier), base: d.cur(s), done: false }); }
     s.sg = { se, goals, all: false }; if (s.day > 0) pushLog(s, `${SEASONS[se % 4]} 계절이 시작됐다. 새 계절 목표가 걸렸다.`, 'sys');
   }
+  // 길드 대항전: 12일마다 평판이 바로 위인 경쟁 길드와 인원 수준과 승률을 겨룬다
+  function guildContest(s, R) {
+    s.lastGuildEv = s.day;
+    const foes = s.rivals.slice().sort((a, b) => Math.abs(a.rep - s.rep) - Math.abs(b.rep - s.rep)); const above = foes.filter(r => r.rep >= s.rep), f = above[0] || foes[0]; if (!f || !s.mercs.length) return;
+    const tot = s.stats.wins + s.stats.fails, myWin = tot ? s.stats.wins / tot : .5;
+    const avgLv = s.mercs.reduce((a, m) => a + m.level, 0) / s.mercs.length;
+    const mine = avgLv * 6 + myWin * 100 + s.mercs.length * 2 + R.int(24), his = f.lv * 6 + f.win * 100 + f.mem * 2 + 14 + R.int(24);
+    if (mine >= his) {
+      const g = 60 + Math.round(s.rep * .05), rp = 6 + Math.round(Math.sqrt(s.rep) / 3); s.gold += g; s.rep += rp; f.rep = Math.max(0, f.rep - 2);
+      pushLog(s, `길드 대항전: ${josaFix(f.name, '과/와')} 겨뤄 이겼다. 평판 +${rp}, 금 +${g}.`, 'up'); fx(s, { kind: 'ach', text: '길드 대항전 승리' });
+    } else {
+      f.rep += 3; pushLog(s, `길드 대항전: ${josaFix(f.name, '과/와')} 겨뤄 졌다. 다음에는 인원 수준과 승률을 더 키워야 한다.`, 'warn');
+    }
+  }
   function rivalStep(s) {
     initRivals(s); const R = rnd(s); let took = false;
     s.repHist = s.repHist || []; s.repHist.push(s.rep); if (s.repHist.length > 14) s.repHist.shift();
@@ -450,6 +464,7 @@
       s.rivals.forEach(r => { const g = r.hist.length > 7 ? r.rep - r.hist[r.hist.length - 8] : 0; if (g > bg) { bg = g; best = r; } });
       if (best && bg > 0) pushLog(s, `술집 소문: ${josaFix(best.name, '이/가')} 한 주 사이 평판이 ${Math.round(bg)} 올랐다. 주력은 ${TYPES[best.spec] ? TYPES[best.spec].name : '여러 일'}이라고 한다.`, 'sys');
     }
+    if (s.day >= 6 && s.day % 12 === 6 && s.lastGuildEv !== s.day) guildContest(s, R);
     const rk = guildRank(s);
     if (s.lastRank != null && rk !== s.lastRank) pushLog(s, rk < s.lastRank ? `길드 순위가 ${rk}위로 올랐다.` : `길드 순위가 ${rk}위로 밀렸다.`, rk < s.lastRank ? 'good' : 'warn');
     s.lastRank = rk;
