@@ -689,13 +689,14 @@ MIT License. Copyright (c) 2026 sigco3111.
       const th = (/^(snow|autumn|desert|cave|meadow)$/.test(ui.biomeDbg || '') ? ui.biomeDbg : REGIONS[e.quest.region].theme), vw = MW * 8, vh = MH * 8;
       const ox = Math.round(Math.min(MW * 16 - vw, Math.max(0, x0 - vw / 2))), oy = Math.round(Math.min(MH * 16 - vh, Math.max(0, y0 - 16 - vh / 2)));
       const pt = (x, y, col) => { x = Math.floor(x); y = Math.floor(y); if (x >= ox && y >= oy && x < ox + vw && y < oy + vh) c.px[y * c.w + x] = col; };
+      const pt2 = (x, y, col) => { pt(x, y, col); pt(x + 1, y, col); pt(x, y + 1, col); pt(x + 1, y + 1, col); };
       const N = th === 'desert' ? 26 : 22, tt = mapT;
       for (let q = 0; q < N; q++) {
         const sd = q * 7.31, ph = (tt * (th === 'snow' ? .22 : th === 'autumn' ? .16 : th === 'cave' ? .5 : .1) + (q * .137)) % 1;
         const bx = ox + ((Math.sin(sd) * .5 + .5) * vw), by = oy + ph * vh;
-        if (th === 'snow') { const x = bx + Math.sin(tt * 1.3 + sd) * 5; pt(x, by, 0xf2f6fa); if (q % 3 === 0) { pt(x + 1, by, 0xc8d6e4); pt(x, by + 1, 0xc8d6e4); } }
-        else if (th === 'autumn') { const x = bx + Math.sin(tt * 1.1 + sd) * 7 + ph * 12, col = q % 2 ? 0xc4472a : 0xe08a2c; pt(x, by, col); pt(x + 1, by + (q % 2), 0x8a2f1c); }
-        else if (th === 'desert') { const x = ox + ((tt * 40 + q * 37) % (vw + 40)) - 20, y = oy + ((Math.cos(sd) * .5 + .5) * vh); pt(x, y, 0xe6c88a); pt(x - 1, y, 0xc8a46a); pt(x - 2, y, 0xa88650); }
+        if (th === 'snow') { const x = bx + Math.sin(tt * 1.3 + sd) * 5; pt2(x, by, 0xf2f6fa); if (q % 3 === 0) { pt(x + 1, by, 0xc8d6e4); pt(x, by + 1, 0xc8d6e4); } }
+        else if (th === 'autumn') { const x = bx + Math.sin(tt * 1.1 + sd) * 7 + ph * 12, col = q % 2 ? 0xc4472a : 0xe08a2c; pt2(x, by, col); pt(x + 2, by + (q % 2), 0x8a2f1c); }
+        else if (th === 'desert') { const x = ox + ((tt * 40 + q * 37) % (vw + 40)) - 20, y = oy + ((Math.cos(sd) * .5 + .5) * vh); pt2(x, y, 0xf0d89a); pt(x - 1, y, 0xd8b878); pt(x - 2, y, 0xc8a46a); pt(x - 3, y, 0xa88650); }
         else if (th === 'cave') { if (q % 4 === 0) { pt(bx, by, 0x7fb0d9); pt(bx, by - 1, 0x4a7aa0); } else { const a = (Math.sin(tt * 2 + sd) * .5 + .5); pt(bx, oy + (Math.cos(sd * 1.7) * .5 + .5) * vh, a > .6 ? 0x8a8a96 : 0x4a4a54); } }
         else { const x = bx + Math.sin(tt * .9 + sd) * 6, y = oy + (Math.cos(sd * 1.3) * .5 + .5) * vh + Math.sin(tt * 1.2 + sd) * 4, a = Math.sin(tt * 2.2 + sd) * .5 + .5; if (a > .45) { pt(x, y, a > .8 ? 0xfff2a8 : 0xe8d87a); if (a > .8) { pt(x + 1, y, 0xc8b84a); pt(x, y + 1, 0xc8b84a); } } }
       }
