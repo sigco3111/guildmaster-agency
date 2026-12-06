@@ -468,6 +468,10 @@
       if (best && bg > 0) pushLog(s, `술집 소문: ${josaFix(best.name, '이/가')} 한 주 사이 평판이 ${Math.round(bg)} 올랐다. 주력은 ${TYPES[best.spec] ? TYPES[best.spec].name : '여러 일'}${best.home && REGIONS[best.home] ? ', 거점은 ' + REGIONS[best.home].name : ''}이라고 한다.`, 'sys');
     }
     if (s.day >= 6 && s.day % 12 === 6 && s.lastGuildEv !== s.day) guildContest(s, R);
+    if (s.day >= 6 && s.day % 12 === 3 && s.lastContestHint !== s.day && s.rivals.length) {
+      s.lastContestHint = s.day; const up = s.rivals.filter(r => r.rep >= s.rep).sort((a, b) => a.rep - b.rep)[0] || s.rivals.slice().sort((a, b) => b.rep - a.rep)[0];
+      if (up) pushLog(s, `술집 소문: 사흘 뒤 ${josaFix(up.name, '과/와')} 길드 대항전이 열린다. 상대는 ${up.mem}명, 평균 레벨 ${Math.round(up.lv)}, 승률 ${Math.round(up.win * 100)}%라고 한다.`, 'sys');
+    }
     const rk = guildRank(s);
     if (s.lastRank != null && rk !== s.lastRank) pushLog(s, rk < s.lastRank ? `길드 순위가 ${rk}위로 올랐다.` : `길드 순위가 ${rk}위로 밀렸다.`, rk < s.lastRank ? 'good' : 'warn');
     s.lastRank = rk;
