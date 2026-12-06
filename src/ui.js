@@ -7,12 +7,12 @@
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const SEEN = 'gm-agency-seen-v1', SAVE = 'gm-agency-save-v1', BACKUP = 'gm-agency-backup-v1', PREF = 'gm-agency-pref-v1';
-  let battleOff = false, G = null, running = false, speed = 1, soundOn = true, tab = 'quest', pointerDown = false;
+  let battleOff = false, G = null, running = false, speed = 1, soundOn = true, sfxVol = 70, tab = 'quest', pointerDown = false;
   const ui = { selMerc: null };
   { let rd = null; // 팝업 안을 다시 그려도 스크롤 위치를 유지한다
     Object.defineProperty(ui, 'redraw', { get() { return rd; }, set(f) { rd = (b) => { const sh = document.querySelector('#modal .sheet'); const y = sh ? sh.scrollTop : 0; f(b); if (sh) sh.scrollTop = y; }; } }); }
-  try { const pr = JSON.parse(localStorage.getItem(PREF) || '{}'); if (pr.speed) speed = pr.speed; if (pr.sound === false) soundOn = false; if (pr.noBattle) battleOff = true; } catch (e) { }
-  const savePref = () => { try { localStorage.setItem(PREF, JSON.stringify({ speed, sound: soundOn, noBattle: battleOff })); } catch (e) { } };
+  try { const pr = JSON.parse(localStorage.getItem(PREF) || '{}'); if (pr.speed) speed = pr.speed; if (pr.sound === false) soundOn = false; if (typeof pr.vol === 'number') sfxVol = Math.max(0, Math.min(100, pr.vol)); if (pr.noBattle) battleOff = true; } catch (e) { }
+  const savePref = () => { try { localStorage.setItem(PREF, JSON.stringify({ speed, sound: soundOn, vol: sfxVol, noBattle: battleOff })); } catch (e) { } };
 
   // ---------- 소리 ----------
   let actx = null; const sfxCache = {};
@@ -23,7 +23,7 @@
       if (actx.state === 'suspended') actx.resume();
       const smp = sfxCache[name] || (sfxCache[name] = T.Audio.sfx(name, 7));
       const buf = actx.createBuffer(1, smp.length, T.Audio.SR); buf.getChannelData(0).set(smp);
-      const src = actx.createBufferSource(); src.buffer = buf; const g = actx.createGain(); g.gain.value = vol || .5; if (muffled) { const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = .7; src.connect(lp); lp.connect(g); } else src.connect(g); g.connect(actx.destination); src.start();
+      const src = actx.createBufferSource(); src.buffer = buf; const g = actx.createGain(); g.gain.value = (vol || .5) * sfxVol / 100; if (muffled) { const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = .7; src.connect(lp); lp.connect(g); } else src.connect(g); g.connect(actx.destination); src.start();
     } catch (e) { }
   }
 
@@ -418,6 +418,7 @@
     p.appendChild(el('h2', '', '위임'));
     const seg = el('div', 'seg'); [['manual', '직접'], ['semi', '반자동'], ['full', '완전 위임']].forEach(([k, n]) => { const b = el('button', st.mode === k ? 'on' : '', n); b.dataset.act = 'mode'; b.dataset.v = k; seg.appendChild(b); });
     p.appendChild(seg);
+    { const w = el('div'); w.innerHTML = `<label class="set">효과음 크기: <b id="vol-v" style="color:var(--acc2)">${sfxVol}%</b></label><input type="range" id="vol-r" min="0" max="100" step="5" value="${sfxVol}">`; p.appendChild(w); }
     const slider = (key, label, min, max, step, fmt) => { const w = el('div'); w.innerHTML = `<label class="set">${label}: <b id="sv-${key}" style="color:var(--acc2)">${fmt(st[key])}</b></label><input type="range" data-set="${key}" min="${min}" max="${max}" step="${step}" value="${st[key]}">`; p.appendChild(w); };
     slider('risk', '위험 감수 (높을수록 어려운 의뢰도 보낸다)', 0, 100, 5, (v) => v + '%');
     slider('budget', '하루 투자 예산', 0, 1500, 20, (v) => v + '금');
@@ -756,7 +757,8 @@ MIT License. Copyright (c) 2026 sigco3111.
     if (b.dataset.tab) { tab = b.dataset.tab; buildTabs(); refresh(); sfx('select', .25); return; }
     act(b.dataset.act, b.dataset);
   });
-  document.addEventListener('input', (ev) => { const q = ev.target.closest('[data-rule]'); if (q) { const k = q.dataset.rule; G.settings.rules[k] = +q.value; const o = $('#rv-' + k); if (o) o.textContent = k === 'maxRank' ? RANKS[+q.value] + '등급까지' : q.value + '금'; return; } const r = ev.target.closest('[data-set]'); if (!r) return; const k = r.dataset.set; G.settings[k] = +r.value; const o = $('#sv-' + k); if (o) o.textContent = r.value + (k === 'risk' || k === 'restPct' ? '%' : '금'); });
+  document.addEventListener('change', (ev) => { if (ev.target && ev.target.id === 'vol-r' && soundOn) sfx('select'); });
+  document.addEventListener('input', (ev) => { if (ev.target && ev.target.id === 'vol-r') { sfxVol = +ev.target.value; const o = $('#vol-v'); if (o) o.textContent = sfxVol + '%'; savePref(); return; } const q = ev.target.closest('[data-rule]'); if (q) { const k = q.dataset.rule; G.settings.rules[k] = +q.value; const o = $('#rv-' + k); if (o) o.textContent = k === 'maxRank' ? RANKS[+q.value] + '등급까지' : q.value + '금'; return; } const r = ev.target.closest('[data-set]'); if (!r) return; const k = r.dataset.set; G.settings[k] = +r.value; const o = $('#sv-' + k); if (o) o.textContent = r.value + (k === 'risk' || k === 'restPct' ? '%' : '금'); });
   $('#b-pause').onclick = () => { running = !running; refreshTop(); };
   $('#b-speed').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; savePref(); refreshTop(); };
   $('#b-sound').onclick = () => { soundOn = !soundOn; savePref(); refreshTop(); if (soundOn) sfx('select'); };
