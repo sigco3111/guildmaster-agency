@@ -600,6 +600,7 @@ MIT License. Copyright (c) 2026 sigco3111.
     let cur = ex.y * MW + ex.x, path = []; if (prev[cur] === -2) { cur = order[order.length - 1]; } while (cur !== -1) { path.push([cur % MW, (cur / MW) | 0]); cur = prev[cur]; } path.reverse();
     mapCache = { key, map, frames, path: path.length > 1 ? path : [[sp.x, sp.y], [sp.x, sp.y]] }; return mapCache;
   }
+  try { ui.biomeDbg = new URLSearchParams(location.search).get('biome'); } catch (e) { }
   let mapT = 0, mapDt = 0, mapLow = null, mapK = 0;
   // ---------- 교전 연출 ----------
   const BT = window.GMBattle, MON = window.GMMonster; const btPlans = new Map(), eobjs = new Map(); let btCur = null, btSkip = new Set();
@@ -685,7 +686,7 @@ MIT License. Copyright (c) 2026 sigco3111.
     }
     // 지역별 분위기 입자: 눈, 낙엽, 모래바람, 꽃가루, 동굴 물방울을 보이는 영역 안에만 찍는다(직접 구현)
     {
-      const th = REGIONS[e.quest.region].theme, vw = MW * 8, vh = MH * 8;
+      const th = (/^(snow|autumn|desert|cave|meadow)$/.test(ui.biomeDbg || '') ? ui.biomeDbg : REGIONS[e.quest.region].theme), vw = MW * 8, vh = MH * 8;
       const ox = Math.round(Math.min(MW * 16 - vw, Math.max(0, x0 - vw / 2))), oy = Math.round(Math.min(MH * 16 - vh, Math.max(0, y0 - 16 - vh / 2)));
       const pt = (x, y, col) => { x = Math.floor(x); y = Math.floor(y); if (x >= ox && y >= oy && x < ox + vw && y < oy + vh) c.px[y * c.w + x] = col; };
       const N = th === 'desert' ? 26 : 22, tt = mapT;
