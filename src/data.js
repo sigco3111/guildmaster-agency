@@ -49,8 +49,21 @@
                    line: '{n}이(가) 우연히 밟은 바닥이 열쇠였다.' },
     trickster:   { name: '장난꾸러기', desc: '결과 편차가 커짐',              variance: .08,
                    line: '{n}이(가) 적의 모자를 훔쳐 달아났다.' },
+    // 개인 의뢰 보상 특성 (b66) - 무작위 배정 풀에서는 제외된다
+    pt_blade:  { name: '시련의 검',   desc: '공격 +8%, 주는 피해 +5% (개인 의뢰 보상)', atkPct: .08, dmg: 1.05,
+                 line: '{n}의 검이 시련을 증명했다.' },
+    pt_wind:   { name: '바람의 눈',   desc: '행운 +10%, 토벌 +5% (개인 의뢰 보상)',     lukPct: .10, hunt: .05,
+                 line: '{n}의 화살이 바람을 갈랐다.' },
+    pt_mana:   { name: '해방된 마력', desc: '마력 +10% (개인 의뢰 보상)',               magPct: .10,
+                 line: '{n}의 마력이 봉인을 깨고 흘러나왔다.' },
+    pt_bless:  { name: '고대의 축복', desc: '체력 +8%, 마력 +6% (개인 의뢰 보상)',       hpPct: .08, magPct: .06,
+                 line: '{n}에게 고대의 빛이 내렸다.' },
+    pt_shadow: { name: '그림자 발걸음', desc: '행운 +8%, 주는 피해 +3% (개인 의뢰 보상)', lukPct: .08, dmg: 1.03,
+                 line: '{n}은(는) 그림자처럼 스쳐 지나갔다.' },
+    pt_veteran:{ name: '베테랑의 자부', desc: '공격 +4%, 체력 +6% (개인 의뢰 보상)',     atkPct: .04, hpPct: .06,
+                 line: '{n}은(는) 흉터 하나하나가 훈장이라 했다.' },
   };
-  const TRAIT_IDS = Object.keys(TRAITS);
+  const TRAIT_IDS = Object.keys(TRAITS).filter((t) => t.indexOf('pt_') !== 0);
 
   // 스킬 트리: 직업별 6칸. [이름, 효과]. 1단 둘, 2단 둘, 3단 둘 (c는 a 선행, d는 b 선행, e는 c, f는 d)
   // 효과 키: hp atk mag def spd luk (퍼센트), vs.hunt 등 (종류별 판정 보너스), heal(피해 감소), morale(파티 판정)
@@ -111,12 +124,12 @@
   ];
 
   const FACILITIES = {
-    dorm:    { name: '숙소',   base: 120, mats: 0,  max: 5, start: 1, desc: '용병 정원과 휴식 회복' },
-    yard:    { name: '훈련장', base: 100, mats: 4,  max: 5, start: 1, desc: '훈련 자리와 경험치' },
-    smithy:  { name: '대장간', base: 150, mats: 10, max: 5, start: 0, desc: '장비 등급 해금' },
-    clinic:  { name: '의무실', base: 120, mats: 6,  max: 5, start: 0, desc: '부상 회복 속도, 중상 완화' },
-    tavern:  { name: '주점',   base: 100, mats: 0,  max: 5, start: 1, desc: '의뢰 수, 후보 수, 정보 정확도' },
-    store:   { name: '창고',   base: 80,  mats: 0,  max: 5, start: 1, desc: '재료 보관 한도' },
+    dorm:    { name: '숙소',   base: 120, mats: 0,  max: 10, start: 1, desc: '용병 정원과 휴식 회복' },
+    yard:    { name: '훈련장', base: 100, mats: 4,  max: 10, start: 1, desc: '훈련 자리와 경험치' },
+    smithy:  { name: '대장간', base: 150, mats: 10, max: 10, start: 0, desc: '장비 등급 해금' },
+    clinic:  { name: '의무실', base: 120, mats: 6,  max: 10, start: 0, desc: '부상 회복 속도, 중상 완화' },
+    tavern:  { name: '주점',   base: 100, mats: 0,  max: 10, start: 1, desc: '의뢰 수, 후보 수, 정보 정확도' },
+    store:   { name: '창고',   base: 80,  mats: 0,  max: 10, start: 1, desc: '재료 보관 한도' },
   };
   const FAC_IDS = Object.keys(FACILITIES);
 
