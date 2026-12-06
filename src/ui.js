@@ -652,6 +652,7 @@ MIT License. Copyright (c) 2026 sigco3111.
     if (!e) { p.appendChild(el('div', 'card s', '출정 중인 파티가 없다. 의뢰를 보내면 여기서 길을 따라가는 모습을 볼 수 있다.')); p.appendChild(el('h2', '', '지역')); Object.keys(REGIONS).forEach((r) => p.appendChild(el('div', 'card', `<b>${REGIONS[r].name}</b> <span class="s">${G.codex.regions[r] ? '방문함' : '미지'} · 난이도 x${REGIONS[r].mult} · ${G.intel[r] ? '정찰 ' + G.intel[r] : ''}</span>`))); return; }
     ui.watch = e.id;
     const slot = el('div'); slot.id = 'mapslot'; slot.style.lineHeight = '0'; p.appendChild(slot);
+    p.appendChild(el('div', 'card', '<div id="xprog-t" class="s" style="margin-bottom:4px"></div><div style="height:8px;background:#1d1812;border:1px solid #3a2f22"><div id="xprog-b" style="height:100%;width:0;background:var(--acc)"></div></div>'));
     p.appendChild(el('div', 'card', `<div class="t"><span class="badge rk">${RANKS[e.quest.rank]}</span><b>${esc(e.quest.title)}</b></div><div class="s">${REGIONS[e.quest.region].name} · ${esc(S.partyMembers(G, e.ids).map((m) => m.name).join(', '))}</div>`));
     G.exps.length > 1 && G.exps.forEach((x) => { const b = el('button', 'sm' + (x.id === e.id ? ' pri' : ''), esc(x.quest.title)); b.dataset.act = 'watch'; b.dataset.id = x.id; b.style.margin = '0 4px 4px 0'; p.appendChild(b); });
     { const row = el('div', 'row'); row.style.margin = '6px 0'; const b1 = el('button', 'sm', battleOff ? '전투 연출 켜기' : '전투 연출 끄기'); b1.dataset.act = 'btoggle'; const b2 = el('button', 'sm', '이번 교전 건너뛰기'); b2.dataset.act = 'bskip'; row.appendChild(b1); row.appendChild(b2); row.appendChild(el('span', 's', ' 속도는 위쪽 x1/x2/x4')); p.appendChild(row); }
@@ -664,6 +665,8 @@ MIT License. Copyright (c) 2026 sigco3111.
     const f = fitK(Math.min(768, document.documentElement.clientWidth), MW * 16);
     if (f.k !== mapK) { mapK = f.k; cv.width = f.dev; cv.height = Math.round(f.dev * MH / MW); cv._ctx = null; cv.style.width = f.css + 'px'; cv.style.height = (cv.height / DPR()) + 'px'; }
     const mc = mapFor(e); const fr = mc.frames[Math.floor(mapT * 2) % 2];
+    { const gT0 = G.t + (running ? Math.min(.999, acc) : 0), p0 = Math.min(1, Math.max(0, (gT0 - e.start) / Math.max(1, e.end - e.start))), bar = document.getElementById('xprog-b'), tx = document.getElementById('xprog-t');
+      if (bar && tx) { const left = Math.max(0, Math.round(e.end - gT0)), tf0 = Math.min(.42, (mapFor(e).path.length - 1) * 2 / Math.max(1, e.end - e.start)); bar.style.width = (p0 * 100).toFixed(1) + '%'; tx.textContent = (p0 < tf0 ? '이동 중' : p0 < 1 - tf0 ? '의뢰 수행 중' : '귀환 중') + ' · 진행 ' + Math.round(p0 * 100) + '% · 남은 시간 약 ' + (left >= 60 ? Math.floor(left / 60) + '시간 ' : '') + (left % 60) + '분'; } }
     const bw = battleWindow(e); ui.inBattle = bw ? e.id : null; if (bw) { drawBattle(e, cv, bw, mc); return; } btCur = null;
     const gT = G.t + (running ? Math.min(.999, acc) : 0); // 시뮬은 1분 단위로 튀므로 남은 소수 분까지 더해 매끈하게
     const pr = Math.min(1, Math.max(0, (gT - e.start) / Math.max(1, e.end - e.start))); const total = mc.path.length - 1;
