@@ -136,7 +136,7 @@
 
   // 유효 능력치: 레벨, 스킬, 장비, 특성 반영
   function stats(m, s) {
-    const j = JOBS[m.job], g = 1 + GROW * (m.level - 1), sb = skillBonus(m), gear = 1 + GEAR_PCT * m.gear;
+    const j = JOBS[m.job], g = 1 + GROW * (m.level - 1), sb = skillBonus(m), gear = 1 + GEAR_PCT * Math.min(m.gear, 5) + .06 * Math.max(0, m.gear - 5) /* b70: 6~10단계 +6% */
     const atkT = 1 + traitSum(m, 'atkPct'), lukT = 1 + traitSum(m, 'lukPct'), magT = 1 + traitSum(m, 'magPct'), hpT = 1 + traitSum(m, 'hpPct'), defT = 1 + traitSum(m, 'defPct'); // magT/hpT/defT: 개인 의뢰 특성용 (b66)
     return {
       hp: round(j.hp * g * (1 + sb.hp) * hpT),
@@ -154,7 +154,7 @@
   const gearCost = (m) => ({ gold: round(30 * Math.pow(m.gear + 1, 1.6)), mats: (m.gear + 1) * 3 });
   const rosterCap = (s) => 4 + 2 * s.fac.dorm;
   const matCap = (s) => 40 + 40 * s.fac.store + tre(s, 'cap');
-  const facCost = (s, f) => ({ gold: round(FACILITIES[f].base * Math.pow(2, s.fac[f])), mats: FACILITIES[f].mats * (s.fac[f] + 1) });
+  const facCost = (s, f) => { const lv = s.fac[f], b = FACILITIES[f].base; return { gold: round(lv <= 5 ? b * Math.pow(2, lv) : b * 32 * Math.pow(1.6, lv - 5)), mats: FACILITIES[f].mats * (lv + 1) }; }; // b70: 6~10레벨은 완만한 곡선
   const tierOf = (rep) => { let t = 0; TIERS.forEach((x, i) => { if (rep >= x.rep) t = i; }); return t; };
 
   function mercById(s, id) { return s.mercs.find(m => m.id === id); }
@@ -268,7 +268,7 @@
       min: 1, max: 1, expire: s.day + 4, created: s.t, personal: m.id, ptrait: d.trait,
     };
   }
-  function boardCap(s) { return 4 + s.fac.tavern + (s.tier >= 2 ? 1 : 0); }
+  function boardCap(s) { return Math.min(10, 4 + s.fac.tavern + (s.tier >= 2 ? 1 : 0)); } // b70: 보드 상한 10
   function refreshBoard(s, first) {
     s.board = s.board.filter(q => q.expire > s.day);
     const R = rnd(s), cap = boardCap(s);
@@ -846,7 +846,7 @@
       if (o.down.includes(m.id)) {
         m.status = 'injured'; m.injuryCount++; s.stats.injuries++;
         m.hp = Math.max(1, round(st.hp * .05));
-        m.injuredUntil = s.t + round(DAY * 1.1 * (1 - .15 * s.fac.clinic) * (1 - tre(s, 'inj')));
+        m.injuredUntil = s.t + round(DAY * 1.1 * Math.max(.25, 1 - .15 * s.fac.clinic) /* b70: 의무실 고레벨 음수 방지 하한 25% */ * (1 - tre(s, 'inj')));
         setExpr(m, 'fear', s, DAY);
         pushLog(s, `${m.name}이(가) 중상을 입고 쓰러졌다.`, 'bad');
         fx(s, { kind: 'hurt', id: m.id });
