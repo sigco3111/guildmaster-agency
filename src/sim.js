@@ -426,15 +426,18 @@
   // 길드 대항전: 12일마다 평판이 바로 위인 경쟁 길드와 인원 수준과 승률을 겨룬다
   function guildContest(s, R) {
     s.lastGuildEv = s.day;
+    s.contests = s.contests || [];
     const foes = s.rivals.slice().sort((a, b) => Math.abs(a.rep - s.rep) - Math.abs(b.rep - s.rep)); const above = foes.filter(r => r.rep >= s.rep), f = above[0] || foes[0]; if (!f || !s.mercs.length) return;
     const tot = s.stats.wins + s.stats.fails, myWin = tot ? s.stats.wins / tot : .5;
     const avgLv = s.mercs.reduce((a, m) => a + m.level, 0) / s.mercs.length;
     const mine = avgLv * 6 + myWin * 100 + s.mercs.length * 2 + R.int(24), his = f.lv * 6 + f.win * 100 + f.mem * 2 + 14 + R.int(24);
     if (mine >= his) {
       const g = 60 + Math.round(s.rep * .05), rp = 6 + Math.round(Math.sqrt(s.rep) / 3); s.gold += g; s.rep += rp; f.rep = Math.max(0, f.rep - 2);
+      s.contests.push({ day: s.day, foe: f.name, won: 1 }); if (s.contests.length > 6) s.contests.shift();
       pushLog(s, `길드 대항전: ${josaFix(f.name, '과/와')} 겨뤄 이겼다. 평판 +${rp}, 금 +${g}.`, 'up'); fx(s, { kind: 'ach', text: '길드 대항전 승리' });
     } else {
-      f.rep += 3; pushLog(s, `길드 대항전: ${josaFix(f.name, '과/와')} 겨뤄 졌다. 다음에는 인원 수준과 승률을 더 키워야 한다.`, 'warn');
+      f.rep += 3; s.contests.push({ day: s.day, foe: f.name, won: 0 }); if (s.contests.length > 6) s.contests.shift();
+      pushLog(s, `길드 대항전: ${josaFix(f.name, '과/와')} 겨뤄 졌다. 다음에는 인원 수준과 승률을 더 키워야 한다.`, 'warn');
     }
   }
   function rivalStep(s) {

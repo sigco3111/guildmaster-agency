@@ -498,6 +498,7 @@
       const sp = (x) => (x.spec && TYPES[x.spec] ? TYPES[x.spec].name : '-'), hm = (x) => (x.home && REGIONS[x.home] ? REGIONS[x.home].name : '-');
       cmp.innerHTML += `<div class="s" style="margin-top:8px">주력 의뢰: 우리 ${sp(me)} / ${esc(him.name)} ${sp(him)}</div><div class="s">거점 지역: 우리 ${hm(me)} / ${esc(him.name)} ${hm(him)}</div><div class="s">처리한 의뢰: 우리 ${me.wins}성공 ${me.fails}실패 / ${esc(him.name)} ${him.wins}성공 ${him.fails}실패</div>`;
       body.appendChild(cmp);
+      { const cl = (G.contests || []).slice().reverse(); const cc = el('div', 'card s'); cc.innerHTML = '<b>길드 대항전 기록</b> (12일마다)<br>' + (cl.length ? cl.map((c) => `${c.day}일차 · ${esc(c.foe)} · ${c.won ? '승' : '패'}`).join('<br>') : '아직 열리지 않았다. 6일째부터 12일마다 열린다.'); body.appendChild(cc); }
       body.appendChild(el('h2', '', '순위표'));
       all.forEach((x, i) => {
         const tr = x.hist.length > 7 ? x.rep - x.hist[x.hist.length - 8] : 0, d = tr > 0 ? '+' + Math.round(tr) : String(Math.round(tr));
