@@ -436,8 +436,8 @@
       s.contests.push({ day: s.day, foe: f.name, won: 1 }); if (s.contests.length > 6) s.contests.shift();
       pushLog(s, `길드 대항전: ${josaFix(f.name, '과/와')} 겨뤄 이겼다. 평판 +${rp}, 금 +${g}.`, 'up'); fx(s, { kind: 'ach', text: '길드 대항전 승리' });
     } else {
-      f.rep += 3; s.contests.push({ day: s.day, foe: f.name, won: 0 }); if (s.contests.length > 6) s.contests.shift();
-      pushLog(s, `길드 대항전: ${josaFix(f.name, '과/와')} 겨뤄 졌다. 다음에는 인원 수준과 승률을 더 키워야 한다.`, 'warn');
+      f.rep += 3; s.rematchDay = s.day % 12 === 6 ? s.day + 5 : 0; s.contests.push({ day: s.day, foe: f.name, won: 0 }); if (s.contests.length > 6) s.contests.shift();
+      pushLog(s, `길드 대항전: ${josaFix(f.name, '과/와')} 겨뤄 졌다. ${s.rematchDay ? '닷새 뒤 재대결을 청했다.' : '다음에는 인원 수준과 승률을 더 키워야 한다.'}`, 'warn');
     }
   }
   function rivalStep(s) {
@@ -467,7 +467,7 @@
       s.rivals.forEach(r => { const g = r.hist.length > 7 ? r.rep - r.hist[r.hist.length - 8] : 0; if (g > bg) { bg = g; best = r; } });
       if (best && bg > 0) pushLog(s, `술집 소문: ${josaFix(best.name, '이/가')} 한 주 사이 평판이 ${Math.round(bg)} 올랐다. 주력은 ${TYPES[best.spec] ? TYPES[best.spec].name : '여러 일'}${best.home && REGIONS[best.home] ? ', 거점은 ' + REGIONS[best.home].name : ''}이라고 한다.`, 'sys');
     }
-    if (s.day >= 6 && s.day % 12 === 6 && s.lastGuildEv !== s.day) guildContest(s, R);
+    if (s.day >= 6 && (s.day % 12 === 6 || s.day === s.rematchDay) && s.lastGuildEv !== s.day) guildContest(s, R);
     if (s.day >= 6 && s.day % 12 === 3 && s.lastContestHint !== s.day && s.rivals.length) {
       s.lastContestHint = s.day; const up = s.rivals.filter(r => r.rep >= s.rep).sort((a, b) => a.rep - b.rep)[0] || s.rivals.slice().sort((a, b) => b.rep - a.rep)[0];
       if (up) pushLog(s, `술집 소문: 사흘 뒤 ${josaFix(up.name, '과/와')} 길드 대항전이 열린다. 상대는 ${up.mem}명, 평균 레벨 ${Math.round(up.lv)}, 승률 ${Math.round(up.win * 100)}%라고 한다.`, 'sys');
