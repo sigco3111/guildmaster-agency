@@ -16,14 +16,14 @@
 
   // ---------- 소리 ----------
   let actx = null; const sfxCache = {};
-  function sfx(name, vol) {
+  function sfx(name, vol, muffled) {
     if (!soundOn) return;
     try {
       actx = actx || new (window.AudioContext || window.webkitAudioContext)();
       if (actx.state === 'suspended') actx.resume();
       const smp = sfxCache[name] || (sfxCache[name] = T.Audio.sfx(name, 7));
       const buf = actx.createBuffer(1, smp.length, T.Audio.SR); buf.getChannelData(0).set(smp);
-      const src = actx.createBufferSource(); src.buffer = buf; const g = actx.createGain(); g.gain.value = vol || .5; src.connect(g); g.connect(actx.destination); src.start();
+      const src = actx.createBufferSource(); src.buffer = buf; const g = actx.createGain(); g.gain.value = vol || .5; if (muffled) { const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = .7; src.connect(lp); lp.connect(g); } else src.connect(g); g.connect(actx.destination); src.start();
     } catch (e) { }
   }
 
@@ -240,7 +240,7 @@
     const n = G.log.length; const last = G.log[n - 1];
     if (last && (n !== logSeen || ui.lastLog !== last)) {
       const from = (ui.lastLog && G.log.lastIndexOf(ui.lastLog) >= 0) ? G.log.lastIndexOf(ui.lastLog) + 1 : Math.max(0, n - 2);
-      for (let i = from; i < n; i++) { const l = G.log[i]; if (l.kind === 'bad' || l.kind === 'up' || (l.kind === 'good' && /구출|합류|전설/.test(l.msg))) toast(l.msg, l.kind); }
+      for (let i = from; i < n; i++) { const l = G.log[i]; if (l.kind === 'bad' || l.kind === 'up' || (l.kind === 'good' && /구출|합류|전설/.test(l.msg))) toast(l.msg, l.kind); if (/가로챘다|대항전/.test(l.msg)) sfx(l.kind === 'up' ? 'powerup' : 'cancel', .22, true); }
       ui.lastLog = last; logSeen = n;
     }
     for (let i = emitters.length - 1; i >= 6; i--) { emitters[i].ttl -= 1 / 60; if (emitters[i].ttl <= 0) emitters.splice(i, 1); }
