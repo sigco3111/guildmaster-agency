@@ -313,12 +313,12 @@
   function oddsTxt(od) { return od.wins === 0 ? `시뮬 ${od.n}회 중 0회 성공` : `시뮬 추정 성공 ${Math.round(od.win * 100)}%`; }
   function questCard(q) {
     const T_ = TYPES[q.type], R_ = REGIONS[q.region];
-    const idle = S.idleMercs(G); const bp = idle.length >= q.min ? S.bestParty(G, q, idle, S.riskTarget(G)) : null;
+    const idle = q.personal ? G.mercs.filter((m) => m.id === q.personal) : S.idleMercs(G); const bp = idle.length >= q.min ? S.bestParty(G, q, idle, S.riskTarget(G)) : null;
     let od = null;
     if (bp) { const key = q.id + '@' + Math.floor(G.t / 360) + ':' + bp.ids.join(','); ui.oddsC = ui.oddsC || {}; od = ui.oddsC[key] || (ui.oddsC[key] = S.odds(G, q, bp.ids)); }
     const hint = bp ? `<span class="${clsOf(od.win >= .7 ? 'good' : od.win >= .4 ? 'mid' : od.win >= .15 ? 'warn' : 'bad')}">${oddsTxt(od)} · ${bp.e ? bp.e.label : ''}</span>` : '<span class="r-warn">쉬는 용병 부족</span>';
     const _u = 0;
-    const c = el('div', 'card tap', `<div class="t"><span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div>
+    const c = el('div', 'card tap', `<div class="t">${q.personal ? '<span class="badge" style="color:var(--acc2)">개인</span>' : ''}<span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div>
       <div class="s">${T_.icon} ${T_.name} · ${R_.name} · ${q.min}~${q.max}명 · ${fmtDur(q.dur)} · 만료 ${Math.max(0, q.expire)}일</div>
       <div class="spread"><span class="s">금 ${q.gold} · 평판 ${q.rep}${q.mats ? ' · 재료 ' + q.mats : ''}</span>${hint}</div>`);
     c.dataset.act = 'quest'; c.dataset.id = q.id; c.dataset.od = od ? od.win : -1; if (od && od.win >= .5) c.classList.add('favor'); return c;
@@ -514,10 +514,12 @@
   function questModal(qid) {
     const q = G.board.find((x) => x.id === qid); if (!q) return;
     ui.party = ui.party && ui.partyQ === qid ? ui.party : []; ui.partyQ = qid;
+    if (q.personal && !ui.party.includes(q.personal)) ui.party = [q.personal];
     const draw = (body) => {
       body.innerHTML = ''; const T_ = TYPES[q.type];
-      body.appendChild(el('div', 'card', `<div class="t"><span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div><div class="s">${T_.icon} ${T_.name} · ${REGIONS[q.region].name} · 상대: ${esc(q.enemy)}${q.client ? ' · 의뢰인: ' + esc(q.client) : ''}</div>
+      body.appendChild(el('div', 'card', `<div class="t">${q.personal ? '<span class="badge" style="color:var(--acc2)">개인</span>' : ''}<span class="badge rk">${RANKS[q.rank]}</span><b>${esc(q.title)}</b></div><div class="s">${T_.icon} ${T_.name} · ${REGIONS[q.region].name} · 상대: ${esc(q.enemy)}${q.client ? ' · 의뢰인: ' + esc(q.client) : ''}</div>
         <div class="s">${T_.desc}</div><div class="s">보수 금 ${q.gold} · 평판 ${q.rep}${q.mats ? ' · 재료 ' + q.mats : ''} · ${fmtDur(q.dur)} · ${q.min}~${q.max}명</div>`));
+      if (q.personal) body.appendChild(el('div', 'card s', '개인 의뢰: 본인만 혼자 출정할 수 있다. 성공하면 전용 특성을 얻는다.'));
       const est = ui.party.length ? S.estimate(G, q, ui.party) : null;
       let pod = null; if (est && ui.party.length >= q.min && ui.party.length <= q.max) { const k = q.id + '@' + ui.party.slice().sort().join(',') + ':' + Math.floor(G.t / 360); ui.oddsC = ui.oddsC || {}; pod = ui.oddsC[k] || (ui.oddsC[k] = S.odds(G, q, ui.party)); }
       body.appendChild(el('div', 'card', est ? `예상 위험 <b class="${clsOf(est.cls)}">${est.label}</b> <span class="s">(${est.ratio.toFixed(2)})</span>${pod ? `<div class="s">${oddsTxt(pod)} <span style="opacity:.7">· 같은 파티를 ${pod.n}번 돌려 본 값, 실제 결과는 다를 수 있다</span></div>` : ''}` : '<span class="s">용병을 골라라.</span>'));
@@ -525,7 +527,7 @@
       idle.forEach((m) => {
         const on = ui.party.includes(m.id); const r = el('div', 'party-pick' + (on ? ' on' : '')); r.appendChild(faceEl(m)); r.firstChild.style.width = '32px'; r.firstChild.style.height = '32px';
         r.appendChild(el('div', 'g', `<b>${esc(m.name)}</b> <span class="s">${JOBS[m.job].name} Lv${m.level}${m.status === 'resting' ? ' · 쉬는 중' : ''} · 체력 ${Math.round(m.hp)}</span>`));
-        r.dataset.act = 'pick'; r.dataset.id = m.id; body.appendChild(r);
+        if (q.personal && m.id !== q.personal) { r.style.opacity = '.35'; r.style.pointerEvents = 'none'; } else { r.dataset.act = 'pick'; r.dataset.id = m.id; } body.appendChild(r);
       });
       if (!idle.length) body.appendChild(el('div', 'card s', '쉬는 용병이 없다.'));
       const row = el('div', 'row'); row.style.marginTop = '8px';
@@ -560,9 +562,12 @@
         body.appendChild(rw); body.appendChild(el('div', 's', '전직하면 배운 스킬 점수는 돌려받고 처음부터 다시 배운다. 완전 위임이면 조건이 되는 즉시 알아서 한다.'));
       }
       const gc = S.gearCost(m2); const row = el('div', 'row'); row.style.marginTop = '10px';
-      const bg = el('button', 'g', `장비 강화 ${gc.gold}금${gc.mats ? '+재료' + gc.mats : ''}`); bg.dataset.act = 'gear'; if (m2.gear >= G.fac.smithy || G.gold < gc.gold || G.mats < gc.mats) bg.disabled = true;
+      const bg = el('button', 'g', `장비 강화 ${gc.gold}금${gc.mats ? '+재료' + gc.mats : ''}`); bg.dataset.act = 'gear';
+      const gearWhy = !G.fac.smithy ? '대장간이 없어 강화할 수 없다 (시설 탭에서 건설)' : m2.gear >= G.fac.smithy ? `대장간 Lv${G.fac.smithy}의 강화 상한에 도달했다 (대장간 증축 필요)` : G.gold < gc.gold ? '금이 모자란다' : G.mats < gc.mats ? '재료가 모자란다' : '';
+      if (gearWhy) { bg.disabled = true; bg.title = gearWhy; }
       const bt = el('button', 'g' + (m2.training ? ' pri' : ''), m2.training ? '훈련 중 (해제)' : '훈련'); bt.dataset.act = 'train'; if (m2.status !== 'idle' && !m2.training) bt.disabled = true;
       row.appendChild(bg); row.appendChild(bt); body.appendChild(row);
+      if (gearWhy) { const gw = el('div', 's', gearWhy); gw.style.color = 'var(--warn)'; body.appendChild(gw); }
       const bs = el('button', 'g' + (m2.stance === 'stay' ? ' pri' : ''), m2.stance === 'stay' ? '대기 지정됨: 자동 출정 제외 (해제)' : '자동 출정에서 제외 (길드에 대기)'); bs.style.marginTop = '6px'; bs.style.width = '100%'; bs.dataset.act = 'stance'; body.appendChild(bs);
       const br = el('button', '', '은퇴시키기'); br.style.marginTop = '8px'; br.dataset.act = 'retire'; if (m2.status === 'away') br.disabled = true; body.appendChild(br);
     };

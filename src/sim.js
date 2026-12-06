@@ -137,12 +137,12 @@
   // 유효 능력치: 레벨, 스킬, 장비, 특성 반영
   function stats(m, s) {
     const j = JOBS[m.job], g = 1 + GROW * (m.level - 1), sb = skillBonus(m), gear = 1 + GEAR_PCT * m.gear;
-    const atkT = 1 + traitSum(m, 'atkPct'), lukT = 1 + traitSum(m, 'lukPct');
+    const atkT = 1 + traitSum(m, 'atkPct'), lukT = 1 + traitSum(m, 'lukPct'), magT = 1 + traitSum(m, 'magPct'), hpT = 1 + traitSum(m, 'hpPct'), defT = 1 + traitSum(m, 'defPct'); // magT/hpT/defT: 개인 의뢰 특성용 (b66)
     return {
-      hp: round(j.hp * g * (1 + sb.hp)),
+      hp: round(j.hp * g * (1 + sb.hp) * hpT),
       atk: j.atk * g * (1 + sb.atk) * gear * atkT,
-      mag: j.mag * g * (1 + sb.mag) * gear,
-      def: j.def * g * (1 + sb.def) * gear,
+      mag: j.mag * g * (1 + sb.mag) * gear * magT,
+      def: j.def * g * (1 + sb.def) * gear * defT,
       spd: j.spd * g * (1 + sb.spd),
       luk: j.luk * g * (1 + sb.luk) * lukT,
     };
@@ -239,6 +239,35 @@
     Q.gold = round(Q.gold); Q.mats = round(Q.mats); Q.rep = round(Q.rep); Q.dur = round(Q.dur);
     return Q;
   }
+  // 개인 의뢰 (b66): 용병 한 명에게만 오는 성장 의뢰. 혼자서만 수행하고, 성공하면 전용 특성을 얻는다
+  const PERSONAL = {
+    warrior: { type: 'hunt', t: '옛 스승의 시련', trait: 'pt_blade' },
+    knight: { type: 'hunt', t: '옛 스승의 시련', trait: 'pt_blade' },
+    monk: { type: 'hunt', t: '산중 수행의 끝', trait: 'pt_blade' },
+    samurai: { type: 'hunt', t: '무인의 입신 시험', trait: 'pt_blade' },
+    archer: { type: 'hunt', t: '바람 언덕의 사격 시험', trait: 'pt_wind' },
+    gunner: { type: 'hunt', t: '바람 언덕의 사격 시험', trait: 'pt_wind' },
+    mage: { type: 'explore', t: '봉인된 고서의 방', trait: 'pt_mana' },
+    summoner: { type: 'explore', t: '봉인된 고서의 방', trait: 'pt_mana' },
+    necro: { type: 'explore', t: '봉인된 고서의 방', trait: 'pt_mana' },
+    alchemist: { type: 'explore', t: '금단의 레시피', trait: 'pt_mana' },
+    cleric: { type: 'rescue', t: '고대 성소의 부름', trait: 'pt_bless' },
+    rogue: { type: 'scout', t: '밀렵꾼의 뒤를 밟아라', trait: 'pt_shadow' },
+    bard: { type: 'scout', t: '전해지지 않는 노래', trait: 'pt_shadow' },
+  };
+  function genPersonal(s, R, m) {
+    const regs = REGION_IDS.filter(r => REGIONS[r].tier <= s.tier);
+    const region = R.pick(regs), reg = REGIONS[region];
+    const d = PERSONAL[m.job] || { type: 'hunt', t: '자신과의 약속', trait: 'pt_veteran' };
+    const vary = 0.92 + R() * .16;
+    return {
+      id: s.nextId++, type: d.type, region, rank: 0, enemy: reg.enemies[0], client: '', seed: R.int(0x7fffffff),
+      title: m.name + '의 의뢰: ' + d.t,
+      dur: round(RANK_DUR[0] * (0.9 + R() * .2)),
+      gold: round(RANK_GOLD[0] * vary), mats: round(2 * vary), rep: round(RANK_REP[0] * vary),
+      min: 1, max: 1, expire: s.day + 4, created: s.t, personal: m.id, ptrait: d.trait,
+    };
+  }
   function boardCap(s) { return 4 + s.fac.tavern + (s.tier >= 2 ? 1 : 0); }
   function refreshBoard(s, first) {
     s.board = s.board.filter(q => q.expire > s.day);
@@ -257,6 +286,11 @@
       const q = genQuest(s, R, safe); if (q.rank > safe || s.board.some(o => o.title === q.title)) continue;
       if (s.board.length >= cap) { let hi = -1; s.board.forEach((o, i) => { if (!o.exam && (hi < 0 || o.rank > s.board[hi].rank)) hi = i; }); if (hi >= 0) s.board.splice(hi, 1); }
       s.board.push(q); easy++;
+    }
+    // 개인 의뢰: 하루에 한 번 판정, 보드에는 한 건까지 (b66)
+    if (s.day >= 2 && !s.board.some(q => q.personal)) {
+      const elg = s.mercs.filter(m => m.level >= 4 && (m.quests || 0) >= 3 && !m.personalDone);
+      if (elg.length && R.chance(.5)) { const m = R.pick(elg); const q = genPersonal(s, R, m); s.board.push(q); pushLog(s, m.name + '에게만 온 의뢰다: \'' + q.title + '\'. 혼자서만 갈 수 있다.', 'info'); }
     }
   }
   function candCap(s) { return Math.min(5, 2 + s.fac.tavern); }
@@ -762,6 +796,7 @@
     if (members.length > q.max) return `최대 ${q.max}명`;
     if (members.some(m => m.status !== 'idle' && m.status !== 'resting')) return '쉬는 용병만 보낼 수 있다';
     if (new Set(ids).size !== ids.length) return '중복 편성';
+    if (q.personal && (ids.length !== 1 || ids[0] !== q.personal)) return '개인 의뢰는 본인 혼자만 갈 수 있다';
     if (TIERS[s.tier] == null) return '';
     return '';
   }
@@ -842,6 +877,7 @@
       s.stats.cleanStreak = o.down.length ? 0 : s.stats.cleanStreak + 1;
     } else if (o.result === 'fail') { s.stats.fails++; s.stats.cleanStreak = 0; }
     else { s.stats.cleanStreak = o.down.length ? 0 : s.stats.cleanStreak; }
+    if (ok && q.personal) { const mm = mercById(s, q.personal); if (mm) { mm.personalDone = true; const pt = q.ptrait || 'pt_veteran'; if (!mm.traits.includes(pt)) { mm.traits.push(pt); pushLog(s, mm.name + '이(가) 개인 의뢰를 완수하고 특성 \'' + TRAITS[pt].name + '\'을(를) 얻었다!', 'good'); fx(s, { kind: 'levelup', id: mm.id }); } } }
     if (o.rewards.recruit) {
       const R = rnd(s);
       const m = makeMerc(s, R, { level: clamp(q.rank * 3 + 2, 1, LEVEL_CAP) });
@@ -1062,7 +1098,7 @@
   }
   // 이 의뢰에 가장 알맞은 편성: 목표 예상치를 넘는 가장 작은 파티, 없으면 가장 좋은 파티
   function bestParty(s, q, pool, target) {
-    pool = (pool || idleMercs(s)).slice().sort((a, b) => b.level - a.level).slice(0, 10);
+    pool = q.personal ? (pool || s.mercs).filter(m => m.id === q.personal) : (pool || idleMercs(s)).slice().sort((a, b) => b.level - a.level).slice(0, 10);
     let best = null, bestMeet = null;
     for (let k = q.min; k <= Math.min(q.max, pool.length); k++) {
       for (const c of combos(pool, k)) {
