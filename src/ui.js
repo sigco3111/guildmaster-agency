@@ -587,9 +587,16 @@ MIT License. Copyright (c) 2026 sigco3111.
     const frames = [W.renderMap(map, { frame: 0, markers: false }), W.renderMap(map, { frame: 1, markers: false })];
     // BFS
     const sp = map.spawn, ex = (map.exits && map.exits[0]) || { x: MW - 2, y: MH - 2 };
-    const prev = new Int32Array(MW * MH).fill(-2); const q = [sp.y * MW + sp.x]; prev[q[0]] = -1;
-    for (let i = 0; i < q.length; i++) { const c = q[i], cx = c % MW, cy = (c / MW) | 0; [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= MW || ny >= MH) return; const n = ny * MW + nx; if (prev[n] !== -2 || map.solid[n]) return; prev[n] = c; q.push(n); }); }
-    let cur = ex.y * MW + ex.x, path = []; if (prev[cur] === -2) { cur = q[q.length - 1]; } while (cur !== -1) { path.push([cur % MW, (cur / MW) | 0]); cur = prev[cur]; } path.reverse();
+    // 길찾기: 벽 곁을 지나면 비용을 더해, 최단이면서 벽에서 떨어진 길을 고른다(간단한 다익스트라, 직접 구현)
+    const prev = new Int32Array(MW * MH).fill(-2), dist = new Float32Array(MW * MH).fill(1e9), q = [sp.y * MW + sp.x]; prev[q[0]] = -1; dist[q[0]] = 0;
+    const near = (x, y) => { let n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= MW || ny >= MH || map.solid[ny * MW + nx]) n++; } return n; };
+    const cost = new Float32Array(MW * MH); for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) cost[y * MW + x] = 1 + near(x, y) * .35;
+    const open = [q[0]], order = [];
+    while (open.length) {
+      let bi = 0; for (let k = 1; k < open.length; k++) if (dist[open[k]] < dist[open[bi]]) bi = k; const c = open.splice(bi, 1)[0]; order.push(c); const cx = c % MW, cy = (c / MW) | 0;
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= MW || ny >= MH) return; const n = ny * MW + nx; if (map.solid[n]) return; const nd = dist[c] + cost[n]; if (nd < dist[n] - 1e-6) { if (dist[n] >= 1e9) open.push(n); dist[n] = nd; prev[n] = c; } });
+    }
+    let cur = ex.y * MW + ex.x, path = []; if (prev[cur] === -2) { cur = order[order.length - 1]; } while (cur !== -1) { path.push([cur % MW, (cur / MW) | 0]); cur = prev[cur]; } path.reverse();
     mapCache = { key, map, frames, path: path.length > 1 ? path : [[sp.x, sp.y], [sp.x, sp.y]] }; return mapCache;
   }
   let mapT = 0, mapDt = 0, mapLow = null, mapK = 0;
