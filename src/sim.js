@@ -206,7 +206,7 @@
     const regs = REGION_IDS.filter(r => REGIONS[r].tier <= s.tier);
     const region = R.pick(regs);
     const { min, max } = allowedRanks(s.tier);
-    const u0 = R(), off0 = Math.min(max - min, u0 < .55 ? 0 : u0 < .88 ? 1 : 2); // 낮은 등급 위주로(약 55%/33%/12%) 뽑아 안전한 의뢰도 보드에 있게 한다 (b65)
+    const u0 = R(), off0 = s.tier === 0 && u0 < .8 ? 0 : Math.min(max - min, u0 < .55 ? 0 : u0 < .88 ? 1 : 2); // 낮은 등급 위주로(약 55%/33%/12%) 뽑아 안전한 의뢰도 보드에 있게 한다 (b65)
     let rank = clamp(min + off0 + (R.chance(.1) ? 1 : 0) - (R.chance(.2) ? 1 : 0), 0, Math.min(5, s.tier + 1));
     if (capRank != null) rank = R.int(capRank + 1);
     const reg = REGIONS[region];
@@ -595,6 +595,7 @@
   function requiredPower(s, q, phaseMult) {
     const reg = REGIONS[q.region];
     let r = RANK_POWER[q.rank] / POWER_K * reg.mult * phaseMult;
+    if (q.rank === 0) r *= .78; // 최하 등급은 시작 용병(레벨 1~2)으로도 풀 수 있게 (b65)
     if ((s.intel[q.region] || 0) > 0) r *= .88;
     return r;
   }
