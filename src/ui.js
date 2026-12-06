@@ -692,15 +692,19 @@ MIT License. Copyright (c) 2026 sigco3111.
       const ox = Math.round(Math.min(MW * 16 - vw, Math.max(0, x0 - vw / 2))), oy = Math.round(Math.min(MH * 16 - vh, Math.max(0, y0 - 16 - vh / 2)));
       const pt = (x, y, col) => { x = Math.floor(x); y = Math.floor(y); if (x >= ox && y >= oy && x < ox + vw && y < oy + vh) c.px[y * c.w + x] = col; };
       const pt2 = (x, y, col) => { pt(x, y, col); pt(x + 1, y, col); pt(x, y + 1, col); pt(x + 1, y + 1, col); };
-      const N = th === 'desert' ? 44 : th === 'meadow' ? 40 : 40, tt = mapT;
+      // 입자는 월드 좌표에 둔다. 카메라가 파티를 따라가도 입자는 배경처럼 제자리에서 움직인다 (b62)
+      const WW = MW * 16, WH = MH * 16, tt = mapT, fr0 = (v) => v - Math.floor(v), rn = (q, k) => fr0(Math.sin(q * 12.9898 + k * 78.233) * 43758.5453), wrap = (v, m) => ((v % m) + m) % m;
+      const N = { snow: 110, autumn: 46, desert: 36, cave: 40, meadow: 40 }[th] || 40;
       for (let q = 0; q < N; q++) {
-        const sd = q * 7.31, ph = (tt * (th === 'snow' ? .22 : th === 'autumn' ? .16 : th === 'cave' ? .5 : .1) + (q * .137)) % 1;
-        const bx = ox + ((Math.sin(sd) * .5 + .5) * vw), by = oy + ph * vh;
-        if (th === 'snow') { const x = bx + Math.sin(tt * 1.3 + sd) * 5; pt2(x, by, 0xf2f6fa); if (q % 3 === 0) { pt(x + 1, by, 0xc8d6e4); pt(x, by + 1, 0xc8d6e4); } }
-        else if (th === 'autumn') { const x = bx + Math.sin(tt * 1.1 + sd) * 7 + ph * 12, col = q % 2 ? 0xc4472a : 0xe08a2c; pt2(x, by, col); pt(x + 2, by + (q % 2), 0x8a2f1c); }
-        else if (th === 'desert') { const x = ox + ((tt * 40 + q * 37) % (vw + 40)) - 20, y = oy + ((Math.cos(sd) * .5 + .5) * vh); pt2(x, y, 0xf0d89a); pt(x - 1, y, 0xd8b878); pt(x - 2, y, 0xc8a46a); pt(x - 3, y, 0xa88650); }
-        else if (th === 'cave') { if (q % 4 === 0) { pt2(bx, by, 0x9ccaf0); pt(bx, by - 1, 0x4a7aa0); pt(bx, by - 2, 0x4a7aa0); } else { const a = (Math.sin(tt * 2 + sd) * .5 + .5); pt(bx, oy + (Math.cos(sd * 1.7) * .5 + .5) * vh, a > .6 ? 0x8a8a96 : 0x4a4a54); } }
-        else { const wx = ((Math.sin(sd) * .5 + .5) * MW * 16) + Math.sin(tt * .6 + sd) * 6, wy = ((Math.cos(sd * 1.3) * .5 + .5) * MH * 16) + Math.sin(tt * .8 + sd) * 4, a = Math.sin(tt * 1.4 + sd) * .5 + .5; if (a > .6) pt(wx, wy, a > .85 ? 0xd8d3a0 : 0xb4b27c); } // 월드 좌표에 고정: 카메라가 파티를 따라가도 배경처럼 제자리에서 흔들린다
+        const r0 = rn(q, 1), r1 = rn(q, 2), r2 = rn(q, 3);
+        if (th === 'snow') { const near = r2 > .62, sp = 9 + r2 * 16, x = wrap(r0 * WW + Math.sin(tt * (.4 + r2 * .5) + q) * 4, WW), y = wrap(r1 * WH + tt * sp, WH); if (near) { pt2(x, y, 0xf2f6fa); } else pt(x, y, r2 > .3 ? 0xd4dfea : 0xaebccb); }
+        else if (th === 'autumn') { const sp = 5 + r2 * 7, x = wrap(r0 * WW + Math.sin(tt * (.5 + r2 * .5) + q * 2) * 9 + tt * 3, WW), y = wrap(r1 * WH + tt * sp, WH), col = q % 3 === 0 ? 0xb8452a : q % 3 === 1 ? 0xd9822b : 0xc9a232; if (q % 2) pt2(x, y, col); else { pt(x, y, col); pt(x + 1, y + (Math.sin(tt * 2 + q) > 0 ? 1 : 0), 0x7a2f1c); } }
+        else if (th === 'desert') { const sp = 26 + r2 * 40, x = wrap(r0 * WW + tt * sp, WW), y = r1 * WH + Math.sin(tt * 1.3 + q) * 2.5; pt(x, y, 0xe6cf96); pt(x - 1, y, 0xcfb47c); if (r2 > .5) pt(x - 2, y, 0xb59a66); }
+        else if (th === 'cave') {
+          if (q % 4 === 0) { const per = 2.4 + r2 * 3.2, u = ((tt + r1 * 9) % per) / per; if (u < .72) { const y0 = r1 * WH * .85, y = y0 + u * u * 26; pt2(r0 * WW, y, 0x8fbbe0); pt(r0 * WW, y - 2, 0x4a7aa0); } }
+          else { const x = wrap(r0 * WW + Math.sin(tt * .3 + q) * 5, WW), y = wrap(r1 * WH + Math.sin(tt * .25 + q * 3) * 5, WH), a = Math.sin(tt * 1.1 + q) * .5 + .5; pt(x, y, a > .6 ? 0x8a8a96 : 0x55555f); }
+        }
+        else { const wx = r0 * WW + Math.sin(tt * .6 + q) * 6, wy = r1 * WH + Math.sin(tt * .8 + q * 1.7) * 4, a = Math.sin(tt * 1.4 + q * 2.3) * .5 + .5; if (a > .6) pt(wx, wy, a > .85 ? 0xd8d3a0 : 0xb4b27c); }
       }
     }
     // 카메라: 파티를 따라가며 2배로 확대해 이동이 더 빠르고 또렷하게 보인다
