@@ -827,9 +827,9 @@
       s.stats.wins++; s.codex.enemies[q.enemy] = (s.codex.enemies[q.enemy] || 0) + 1; s.codex.types[q.type] = (s.codex.types[q.type] || 0) + 1;
       if (o.result === 'great') s.stats.great++;
       // 후속 의뢰: 의뢰인이 있는 호위/구출을 성공하면 같은 지역에서 의뢰인이 다시 찾아온다
-      if (q.client && !q.chain && (q.type === 'escort' || q.type === 'rescue') && s.board.length < boardCap(s) + 2) {
-        const R2 = rnd(s); if (R2.chance(o.result === 'great' ? .6 : .35)) {
-          let n = null; for (let k = 0; k < 20 && !n; k++) { const c = genQuest(s, R2, q.rank); if (c.region === q.region && !c.exped && !c.exam && !s.board.some(x => x.title === c.title)) n = c; }
+      if (q.client && !q.chain && (q.type === 'escort' || q.type === 'rescue') && s.board.length < boardCap(s) + 2 && !s.board.some(x => x.chain)) {
+        const R2 = rnd(s); if (R2.chance(o.result === 'great' ? .4 : .2)) {
+          let n = null; for (let k = 0; k < 40 && !n; k++) { const c = genQuest(s, R2, q.rank); if (c.region === q.region && c.client && (c.type === 'escort' || c.type === 'rescue') && !c.exped && !c.exam && !s.board.some(x => x.title === c.title)) n = c; }
           if (n) { n.chain = 1; n.title = '[후속] ' + (n.client ? n.title.split(n.client).join(q.client) : n.title); n.client = q.client; n.gold = Math.round(n.gold * 1.3); n.rep = Math.round(n.rep * 1.3); n.expire = s.day + 5; s.board.push(n); pushLog(s, `${josaFix(q.client, '이/가')} 다시 찾아와 새 의뢰를 맡겼다.`, 'good'); }
         }
       }
