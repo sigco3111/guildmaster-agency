@@ -411,7 +411,7 @@
     p.appendChild(el('div', 'card s', '직업 ' + Object.keys(G.codex.jobs).length + '/13 · 지역 ' + Object.keys(G.codex.regions).length + '/5<br>' + D.JOB_IDS.map((j) => `<span class="tag" style="${G.codex.jobs[j] != null ? 'color:var(--acc2)' : ''}">${G.codex.jobs[j] != null ? JOBS[j].name : '???'}</span>`).join('')));
     p.appendChild(el('h2', '', '전설의 전당 (' + G.hall.length + ')'));
     if (!G.hall.length) p.appendChild(el('div', 'card s', '아직 은퇴한 용병이 없다.'));
-    G.hall.slice().reverse().forEach((h) => p.appendChild(el('div', 'card', `<b>${esc(h.name)}</b> <span class="badge">${JOBS[h.job].name}</span> <span class="badge">Lv${h.level}</span><div class="s">${h.day + 1}일차에 ${esc(h.why)} · 의뢰 ${h.quests}회 · ${h.traits.map((t) => TRAITS[t].name).join(', ')}</div>`)));
+    G.hall.slice().reverse().forEach((h) => p.appendChild(el('div', 'card', `<b>${esc(h.name)}</b> <span class="badge">${JOBS[h.job].name}</span> <span class="badge">Lv${h.level}</span><div class="s">${h.day + 1}일차에 ${esc(h.why)} · 의뢰 ${h.quests}회 · ${h.traits.map((t) => TRAITS[t].name).join(', ')}</div>${h.memo ? '<div class="s" style="margin-top:3px">"' + esc(h.memo) + '"' + (h.gift ? ' · 작별 선물 금 +' + h.gift + ', 평판 +' + h.repGift : '') + '</div>' : ''}`)));
   }
   function panelSet(p) {
     const st = G.settings;

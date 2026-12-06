@@ -7,7 +7,7 @@
 
   const EV = (typeof module !== 'undefined' && module.exports ? require('./events.js') : root.GMEvents).EVENTS;
   const DAY = 1440, HOUR = 60;
-  const POWER_K = 1.8;       // 의뢰 난이도 전체 배율
+  const POWER_K = 2.05;      // 의뢰 난이도 전체 배율
   const LEVEL_CAP = 30;
   const GROW = 0.14;         // 레벨당 능력치 성장
   const GEAR_PCT = 0.09;     // 장비 1단계당 공격/마력/방어
@@ -206,7 +206,8 @@
     const regs = REGION_IDS.filter(r => REGIONS[r].tier <= s.tier);
     const region = R.pick(regs);
     const { min, max } = allowedRanks(s.tier);
-    let rank = clamp(min + R.int(max - min + 1) + (R.chance(.15) ? 1 : 0) - (R.chance(.2) ? 1 : 0), 0, Math.min(5, s.tier + 1));
+    const u0 = R(), off0 = Math.min(max - min, u0 < .55 ? 0 : u0 < .88 ? 1 : 2); // 낮은 등급 위주로(약 55%/33%/12%) 뽑아 안전한 의뢰도 보드에 있게 한다 (b65)
+    let rank = clamp(min + off0 + (R.chance(.1) ? 1 : 0) - (R.chance(.2) ? 1 : 0), 0, Math.min(5, s.tier + 1));
     if (capRank != null) rank = R.int(capRank + 1);
     const reg = REGIONS[region];
     const enemy = reg.enemies[Math.min(reg.enemies.length - 1, Math.floor(rank / 2) + (R.chance(.4) ? 1 : 0))];
@@ -890,12 +891,16 @@
     const m = mercById(s, id);
     if (!m || m.status === 'away') return { ok: false, err: '지금은 보낼 수 없다' };
     s.mercs = s.mercs.filter(x => x !== m);
-    s.hall.push({ id: m.id, name: m.name, job: m.job, level: m.level, quests: m.quests, traits: m.traits.slice(), seed: m.seed, ov: m.ov, day: s.day, why: why || '은퇴' });
+    const kind = (why || '은퇴') === '은퇴' && (m.quests || 0) >= 5; // 5회 이상 의뢰를 한 용병이 스스로 물러나면 작별 선물을 남긴다(채용 후 바로 은퇴시켜 금을 버는 것을 막음) (b65)
+    const MEMO = ['다음 세대가 나보다 멀리 가길 바란다.', '길드 문 앞 우물물이 제일 그리울 거다.', '실패한 날도 결국 다 이야기가 됐다.', '내 자리를 맡을 녀석에게 잘 부탁한다.', '여기서 보낸 시간이 헛되지 않았다.'];
+    const gift = kind ? 20 + m.level * 12 : 0, repGift = kind ? Math.max(1, Math.round(m.level / 3)) : 0, memo = kind ? MEMO[Math.abs(m.seed | 0) % MEMO.length] : '';
+    if (kind) { s.gold += gift; s.rep += repGift; }
+    s.hall.push({ id: m.id, name: m.name, job: m.job, level: m.level, quests: m.quests, traits: m.traits.slice(), seed: m.seed, ov: m.ov, day: s.day, why: why || '은퇴', memo, gift, repGift });
     if (s.hall.length > 60) s.hall.shift();
     s.legacy.push(m.traits[0]);
     s.stats.retired++;
     s.legacyScore = (s.legacyScore || 0) + m.level;
-    pushLog(s, `${m.name}(${JOBS[m.job].name} Lv${m.level})이(가) ${why || '은퇴'}했다. 특성 '${TRAITS[m.traits[0]].name}'은(는) 후배에게 이어진다.`, 'info');
+    pushLog(s, `${m.name}(${JOBS[m.job].name} Lv${m.level})이(가) ${why || '은퇴'}했다. 특성 '${TRAITS[m.traits[0]].name}'은(는) 후배에게 이어진다.${kind ? ' 작별 선물로 금 +' + gift + ', 평판 +' + repGift + '.' : ''}`, 'info');
     fx(s, { kind: 'retire', id: m.id });
     checkAch(s);
     return { ok: true };
