@@ -675,6 +675,22 @@ MIT License. Copyright (c) 2026 sigco3111.
       for (let j = 0; j < hh; j++) { const w = Math.max(0, 3 - Math.floor(j * 3 / hh) - (j > hh - 2 ? 1 : 0)); for (let i = -w; i <= w; i++) put(fx + i + (j > 2 ? (fl - 1) : 0), fy - j, j < 2 ? 0xe2b653 : j < 4 ? 0xf08a2c : 0xc4472a); }
       for (let q = 0; q < 4; q++) { const t = (mapT * .9 + q * .27) % 1; put(fx + Math.sin(q * 5 + t * 6) * 4, fy - 6 - t * 14, t < .6 ? 0xf6c25a : 0x8a5a2a); }
     }
+    // 지역별 분위기 입자: 눈, 낙엽, 모래바람, 꽃가루, 동굴 물방울을 보이는 영역 안에만 찍는다(직접 구현)
+    {
+      const th = REGIONS[e.quest.region].theme, vw = MW * 8, vh = MH * 8;
+      const ox = Math.round(Math.min(MW * 16 - vw, Math.max(0, x0 - vw / 2))), oy = Math.round(Math.min(MH * 16 - vh, Math.max(0, y0 - 16 - vh / 2)));
+      const pt = (x, y, col) => { x = Math.floor(x); y = Math.floor(y); if (x >= ox && y >= oy && x < ox + vw && y < oy + vh) c.px[y * c.w + x] = col; };
+      const N = th === 'desert' ? 26 : 22, tt = mapT;
+      for (let q = 0; q < N; q++) {
+        const sd = q * 7.31, ph = (tt * (th === 'snow' ? .22 : th === 'autumn' ? .16 : th === 'cave' ? .5 : .1) + (q * .137)) % 1;
+        const bx = ox + ((Math.sin(sd) * .5 + .5) * vw), by = oy + ph * vh;
+        if (th === 'snow') { const x = bx + Math.sin(tt * 1.3 + sd) * 5; pt(x, by, 0xf2f6fa); if (q % 3 === 0) { pt(x + 1, by, 0xc8d6e4); pt(x, by + 1, 0xc8d6e4); } }
+        else if (th === 'autumn') { const x = bx + Math.sin(tt * 1.1 + sd) * 7 + ph * 12, col = q % 2 ? 0xc4472a : 0xe08a2c; pt(x, by, col); pt(x + 1, by + (q % 2), 0x8a2f1c); }
+        else if (th === 'desert') { const x = ox + ((tt * 40 + q * 37) % (vw + 40)) - 20, y = oy + ((Math.cos(sd) * .5 + .5) * vh); pt(x, y, 0xe6c88a); pt(x - 1, y, 0xc8a46a); pt(x - 2, y, 0xa88650); }
+        else if (th === 'cave') { if (q % 4 === 0) { pt(bx, by, 0x7fb0d9); pt(bx, by - 1, 0x4a7aa0); } else { const a = (Math.sin(tt * 2 + sd) * .5 + .5); pt(bx, oy + (Math.cos(sd * 1.7) * .5 + .5) * vh, a > .6 ? 0x8a8a96 : 0x4a4a54); } }
+        else { const x = bx + Math.sin(tt * .9 + sd) * 6, y = oy + (Math.cos(sd * 1.3) * .5 + .5) * vh + Math.sin(tt * 1.2 + sd) * 4, a = Math.sin(tt * 2.2 + sd) * .5 + .5; if (a > .45) { pt(x, y, a > .8 ? 0xfff2a8 : 0xe8d87a); if (a > .8) { pt(x + 1, y, 0xc8b84a); pt(x, y + 1, 0xc8b84a); } } }
+      }
+    }
     // 카메라: 파티를 따라가며 2배로 확대해 이동이 더 빠르고 또렷하게 보인다
     const VW = MW * 8, VH = MH * 8; const cx = Math.round(Math.min(MW * 16 - VW, Math.max(0, x0 - VW / 2))), cy = Math.round(Math.min(MH * 16 - VH, Math.max(0, y0 - 16 - VH / 2)));
     const c3 = new P.Canvas(MW * 16, MH * 16); for (let y = 0; y < VH; y++) { const so = (cy + y) * c.w + cx, d0 = (y * 2) * c3.w, d1 = d0 + c3.w; for (let x = 0; x < VW; x++) { const v = c.px[so + x]; const dx = x * 2; c3.px[d0 + dx] = v; c3.px[d0 + dx + 1] = v; c3.px[d1 + dx] = v; c3.px[d1 + dx + 1] = v; } }
