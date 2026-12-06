@@ -156,7 +156,7 @@
       rect(2, 3, 12, 12, WOOD[1]); rect(2, 3, 12, 2, WOOD[2]); rect(2, 13, 12, 2, WOOD[0]); rect(2, 3, 2, 12, WOOD[0]); rect(12, 3, 2, 12, WOOD[0]);
       for (let i = 0; i < 10; i++) { pt(3 + i, 4 + i, WOOD[0]); pt(12 - i, 4 + i, WOOD[0]); }
     } else if (name === 'flower') {
-      for (let i = 0; i < 4; i++) { const x = 3 + Math.floor(r(i, 1) * 10), y = 5 + Math.floor(r(i, 2) * 8), col = th.flower[Math.floor(r(i, 3) * 3)]; pt(x, y + 1, th.leaf[0]); pt(x, y, col); pt(x - 1, y - 1, col); pt(x + 1, y - 1, col); pt(x, y - 2, col); pt(x, y - 1, th.flower[0]); }
+      for (let i = 0; i < 3; i++) { const x = 3 + Math.floor(r(i, 1) * 10), y = 6 + Math.floor(r(i, 2) * 7), col = th.flower[Math.floor(r(i, 3) * 3)]; pt(x, y + 1, th.leaf[0]); pt(x, y + 2, th.leaf[0]); pt(x, y, col); if (r(i, 4) > .4) pt(x + (r(i, 5) > .5 ? 1 : -1), y, col); } // b68: 십자 반짝임 모양을 줄이고 줄기+꽃잎 형태로
     } else if (name === 'stairs') {
       for (let i = 0; i < 4; i++) { rect(2 + i, 2 + i * 3, 12 - i * 2, 3, i % 2 ? th.stone[1] : th.stone[0]); rect(2 + i, 4 + i * 3, 12 - i * 2, 1, shade(th.stone[0], 0.5)); } for (let i = 0; i < 4; i++) { rect(2 + i, 2 + i * 3, 12 - i * 2, 1, light(th.stone[2], 0.2)); }
       rect(0, 14, 16, 2, shade(th.stone[0], 0.6));
@@ -236,7 +236,7 @@
       if (k === 'grass' && f > 0.57 && rr < 0.78 && y >= 1) m.props.push({ type: 'tree', x, y, variant: Math.floor(hash(x, y, 5) * 4) });
       else if (k === 'grass' && rr > 0.95) m.props.push({ type: 'bush', x, y, variant: Math.floor(hash(x, y, 6) * 4) });
       else if (rr < 0.012) m.props.push({ type: 'rock', x, y, variant: 0 });
-      else if (k === 'grass' && rr > 0.9 && rr < 0.935) m.props.push({ type: 'flower', x, y, variant: Math.floor(hash(x, y, 7) * 4) });
+      else if (k === 'grass' && rr > 0.9 && rr < 0.918) m.props.push({ type: 'flower', x, y, variant: Math.floor(hash(x, y, 7) * 4) });
     }
     // chests, torches by houses, sign at the start, well
     const free = (x, y) => inb(m, x, y) && ['grass', 'dirt', 'sand'].includes(m.ground[idx(m, x, y)]) && !occupied(m, x, y);

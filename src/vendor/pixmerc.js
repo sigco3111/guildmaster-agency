@@ -540,7 +540,7 @@
     hit: [{ flash: true, expr: 'fear', wdx: -1, bob: 1 }],
     down: [{ dx: 1, bob: 1, expr: 'fear', armL: -3, armR: -3, fx: [['stars', 0]] }, { rot: true, expr: 'dead', armL: -1, armR: 1, legL: 0 }, { rot: true, expr: 'dead', fx: [['stars', 1]] }],
     rest: [{ bob: 3, legL: 3, legR: 3, expr: 'closed', fx: [['zzz', 0]] }, { bob: 3, legL: 3, legR: 3, armL: 1, armR: 1, expr: 'closed', fx: [['zzz', 1]] }, { bob: 3, legL: 3, legR: 3, expr: 'calm', fx: [['zzz', 2]] }],
-    victory: [{ bob: 0, armL: -6, armR: -6, expr: 'happy', wdy: -5, fx: [['spark', 0]] }, { bob: -3, legL: 1, legR: 1, armL: -7, armR: -7, expr: 'happy', wdy: -7, fx: [['spark', 1]] }, { bob: -4, legL: 2, legR: 2, armL: -7, armR: -7, expr: 'happy', wdy: -8, fx: [['spark', 2]] }, { bob: 0, armL: -6, armR: -6, expr: 'happy', wdy: -5, fx: [['spark', 0]] }],
+    victory: [{ bob: 0, armL: -6, armR: -6, expr: 'happy', wdy: -5 }, { bob: -3, legL: 1, legR: 1, armL: -7, armR: -7, expr: 'happy', wdy: -7 }, { bob: -4, legL: 2, legR: 2, armL: -7, armR: -7, expr: 'happy', wdy: -8 }, { bob: 0, armL: -6, armR: -6, expr: 'happy', wdy: -5 }], // b68: 파티에 붙어 보이던 노란 + 반짝임 제거
     jump: [{ bob: 2, legL: 2, legR: 2, armL: 1, armR: 1 }, { bob: -4, armL: -4, armR: -4, legL: 0, legR: 0 }, { bob: -1, legL: 1, legR: 1, armL: -2, armR: -2 }],
     talk: [{ armR: -2, expr: 'happy' }, { armR: 1, armL: -1, expr: 'calm', bob: 1 }],
     sad: [{ bob: 1, expr: 'sad', armL: 1, armR: 1 }, { bob: 2, expr: 'sad', armL: 2, armR: 2, fx: [['rain', 0]] }],
