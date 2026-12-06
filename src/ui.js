@@ -692,7 +692,7 @@ MIT License. Copyright (c) 2026 sigco3111.
       const ox = Math.round(Math.min(MW * 16 - vw, Math.max(0, x0 - vw / 2))), oy = Math.round(Math.min(MH * 16 - vh, Math.max(0, y0 - 16 - vh / 2)));
       const pt = (x, y, col) => { x = Math.floor(x); y = Math.floor(y); if (x >= ox && y >= oy && x < ox + vw && y < oy + vh) c.px[y * c.w + x] = col; };
       const pt2 = (x, y, col) => { pt(x, y, col); pt(x + 1, y, col); pt(x, y + 1, col); pt(x + 1, y + 1, col); };
-      const N = th === 'desert' ? 44 : th === 'meadow' ? 9 : 40, tt = mapT;
+      const N = th === 'desert' ? 44 : th === 'meadow' ? 40 : 40, tt = mapT;
       for (let q = 0; q < N; q++) {
         const sd = q * 7.31, ph = (tt * (th === 'snow' ? .22 : th === 'autumn' ? .16 : th === 'cave' ? .5 : .1) + (q * .137)) % 1;
         const bx = ox + ((Math.sin(sd) * .5 + .5) * vw), by = oy + ph * vh;
@@ -700,7 +700,7 @@ MIT License. Copyright (c) 2026 sigco3111.
         else if (th === 'autumn') { const x = bx + Math.sin(tt * 1.1 + sd) * 7 + ph * 12, col = q % 2 ? 0xc4472a : 0xe08a2c; pt2(x, by, col); pt(x + 2, by + (q % 2), 0x8a2f1c); }
         else if (th === 'desert') { const x = ox + ((tt * 40 + q * 37) % (vw + 40)) - 20, y = oy + ((Math.cos(sd) * .5 + .5) * vh); pt2(x, y, 0xf0d89a); pt(x - 1, y, 0xd8b878); pt(x - 2, y, 0xc8a46a); pt(x - 3, y, 0xa88650); }
         else if (th === 'cave') { if (q % 4 === 0) { pt2(bx, by, 0x9ccaf0); pt(bx, by - 1, 0x4a7aa0); pt(bx, by - 2, 0x4a7aa0); } else { const a = (Math.sin(tt * 2 + sd) * .5 + .5); pt(bx, oy + (Math.cos(sd * 1.7) * .5 + .5) * vh, a > .6 ? 0x8a8a96 : 0x4a4a54); } }
-        else { const x = bx + Math.sin(tt * .6 + sd) * 6, y = oy + (Math.cos(sd * 1.3) * .5 + .5) * vh + Math.sin(tt * .8 + sd) * 4, a = Math.sin(tt * 1.4 + sd) * .5 + .5; if (a > .6) { pt(x, y, a > .85 ? 0xd8d3a0 : 0xb4b27c); } }
+        else { const wx = ((Math.sin(sd) * .5 + .5) * MW * 16) + Math.sin(tt * .6 + sd) * 6, wy = ((Math.cos(sd * 1.3) * .5 + .5) * MH * 16) + Math.sin(tt * .8 + sd) * 4, a = Math.sin(tt * 1.4 + sd) * .5 + .5; if (a > .6) pt(wx, wy, a > .85 ? 0xd8d3a0 : 0xb4b27c); } // 월드 좌표에 고정: 카메라가 파티를 따라가도 배경처럼 제자리에서 흔들린다
       }
     }
     // 카메라: 파티를 따라가며 2배로 확대해 이동이 더 빠르고 또렷하게 보인다
