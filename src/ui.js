@@ -666,13 +666,13 @@ MIT License. Copyright (c) 2026 sigco3111.
     const bw = battleWindow(e); ui.inBattle = bw ? e.id : null; if (bw) { drawBattle(e, cv, bw, mc); return; } btCur = null;
     const gT = G.t + (running ? Math.min(.999, acc) : 0); // 시뮬은 1분 단위로 튀므로 남은 소수 분까지 더해 매끈하게
     const pr = Math.min(1, Math.max(0, (gT - e.start) / Math.max(1, e.end - e.start))); const total = mc.path.length - 1;
-    const tf = Math.min(.42, total * 16 / 8 / Math.max(1, e.end - e.start)); const leg = pr < tf ? 0 : pr < 1 - tf ? 1 : 2; const pos = leg === 0 ? pr / tf * total : leg === 1 ? total : (1 - (pr - (1 - tf)) / tf) * total; const i0 = Math.min(total - 1, Math.floor(pos)), fq = Math.min(1, pos - i0);
+    const tf = Math.min(.42, total * 16 / 8 / Math.max(1, e.end - e.start)); const leg = pr < tf ? 0 : pr < 1 - tf ? 1 : 2; const pw = Math.min(5, total), L0 = e.start + tf * (e.end - e.start), L1 = e.end - tf * (e.end - e.start), ph = pw > 0 ? ((gT - L0) / (pw * 2)) % 2 : 0, am = Math.max(0, Math.min(1, (L1 - gT) / (pw * 2 + 1))), patrol = leg === 1 && pw > 0 && am > 0, pos = leg === 0 ? pr / tf * total : leg === 1 ? total - (patrol ? am * pw * (ph < 1 ? ph : 2 - ph) : 0) : (1 - (pr - (1 - tf)) / tf) * total; const i0 = Math.min(total - 1, Math.floor(pos)), fq = Math.min(1, pos - i0);
     const a = mc.path[Math.max(0, i0)], b = mc.path[Math.min(total, i0 + 1)];
     const c = new P.Canvas(MW * 16, MH * 16); c.px.set(fr.px);
     const ms = S.partyMembers(G, e.ids); const x0 = Math.min(MW * 16 - 34, Math.max(34, (a[0] + (b[0] - a[0]) * fq) * 16 + 8)), y0 = (a[1] + (b[1] - a[1]) * fq) * 16 + 14;
     const evNow = e.out.events.some((v) => v.kind !== 'depart' && v.kind !== 'return' && Math.abs(e.start + v.at - gT) < 14);
-    const rv = e.out.events.find((v) => v.kind === 'return'); const atEnd = rv && gT >= e.start + rv.at - 40; const moving = !atEnd && !evNow && pr < 1 && leg !== 1;
-    const dir = (b[0] < a[0] ? -1 : 1) * (leg === 2 ? -1 : 1); const dist = (leg === 0 ? pr / tf : leg === 1 ? 1 : 1 + (pr - (1 - tf)) / tf) * total * 16; // 걸은 거리로 걸음 프레임을 정해 발이 미끄러지지 않게
+    const rv = e.out.events.find((v) => v.kind === 'return'); const atEnd = rv && gT >= e.start + rv.at - 40; const moving = !atEnd && !evNow && pr < 1 && (leg !== 1 || patrol);
+    const dir = (b[0] < a[0] ? -1 : 1) * (leg === 2 || (patrol && ph < 1) ? -1 : 1); const dist = patrol ? (gT - e.start) * 8 : (leg === 0 ? pr / tf : leg === 1 ? 1 : 1 + (pr - (1 - tf)) / tf) * total * 16; // 걸은 거리로 걸음 프레임을 정해 발이 미끄러지지 않게
     const drawQ = [];
     ms.forEach((m, k) => { const mo = mobj(m); const anim = atEnd ? (e.out.result === 'fail' ? 'hit' : e.out.result === 'partial' ? 'idle' : 'victory') : evNow ? 'attack' : moving ? 'walk' : 'idle'; const n = P.animFrames(mo, anim) || 1; const fr2 = anim === 'walk' ? Math.floor((dist + k * 3) / 5) % n : Math.floor(mapT * (anim === 'attack' ? 7 : 4)) % n; const sp = sprite(mo, m.id, anim, fr2, S.expressionOf(m, G)); const bob = anim === 'walk' ? ((Math.floor((dist + k * 3) / 5) % 2) ? 0 : -1) : 0; const ox = -16 - (k % 2) * 12 * dir + (k > 1 ? 6 : 0) * dir + (dir < 0 ? 0 : 0); drawQ.push([y0 - 28 - Math.floor(k / 2) * 10 + (k % 2) * 4 + bob, sp, x0 + ox, dir < 0]); });
     drawQ.sort((p, q) => p[0] - q[0] || p[2] - q[2]).forEach((d) => stampF(c, d[1], d[2], d[0], d[3])); // 아래쪽(y 큰) 캐릭터가 위에 오도록 y순 정렬
