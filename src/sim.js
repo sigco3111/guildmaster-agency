@@ -430,7 +430,7 @@
     const foes = s.rivals.slice().sort((a, b) => Math.abs(a.rep - s.rep) - Math.abs(b.rep - s.rep)); const above = foes.filter(r => r.rep >= s.rep), f = above[0] || foes[0]; if (!f || !s.mercs.length) return;
     const tot = s.stats.wins + s.stats.fails, myWin = tot ? s.stats.wins / tot : .5;
     const avgLv = s.mercs.reduce((a, m) => a + m.level, 0) / s.mercs.length;
-    const mine = avgLv * 6 + myWin * 100 + s.mercs.length * 2 + R.int(24), his = f.lv * 6 + f.win * 100 + f.mem * 2 + 14 + R.int(24);
+    const mine = avgLv * 6 + myWin * 100 + s.mercs.length * 2 + R.int(24), his = f.lv * 6 + f.win * 100 + f.mem * 2 + 14 + Math.min(45, Math.round(s.day * .5)) + R.int(24);
     if (mine >= his) {
       const g = 60 + Math.round(s.rep * .05), rp = 6 + Math.round(Math.sqrt(s.rep) / 3); s.gold += g; s.rep += rp; f.rep = Math.max(0, f.rep - 2);
       s.contests.push({ day: s.day, foe: f.name, won: 1 }); if (s.contests.length > 6) s.contests.shift();
@@ -441,13 +441,13 @@
     }
   }
   function rivalStep(s) {
-    initRivals(s); const R = rnd(s); let took = false;
+    initRivals(s); const R = rnd(s); let took = false, newsDay = 0;
     s.repHist = s.repHist || []; s.repHist.push(s.rep); if (s.repHist.length > 14) s.repHist.shift();
     s.rivals.forEach(r => {
       const target = s.rep * r.k + 8 + s.day * .6;
       r.rep = Math.max(0, Math.round(r.rep + (target - r.rep) * .18 + R.int(3)));
       // 요약 수치: 평판에 맞춰 인원과 평균 레벨이 천천히 따라가고, 하루 몇 건 의뢰를 처리해 승패와 금이 쌓인다
-      const mt = clamp(Math.round(2 + Math.sqrt(r.rep) / 1.6), 2, 12); if (r.mem < mt && R.chance(.3)) r.mem++; else if (r.mem > mt && R.chance(.2)) r.mem--;
+      const mt = clamp(Math.round(2 + Math.sqrt(r.rep) / 1.6), 2, 12); if (r.mem < mt && R.chance(.3)) { r.mem++; if (!newsDay && r.mem >= 6 && r.rep > s.rep * .7 && R.chance(.25)) { newsDay = 1; pushLog(s, `술집 소문: ${josaFix(r.name, '이/가')} 신입을 영입해 ${r.mem}명이 됐다.`, 'sys'); } } else if (r.mem > mt && R.chance(.2)) r.mem--;
       r.lv += (1 + Math.pow(r.rep, .4) / 2 - r.lv) * .15;
       r.win += (clamp(.55 + (r.k - 1) * .12 + (R() - .5) * .1, .35, .92) - r.win) * .2;
       const n = 1 + R.int(Math.max(1, Math.floor(r.mem / 3)) + 1); for (let i = 0; i < n; i++) { if (R.chance(r.win)) r.wins++; else r.fails++; }
