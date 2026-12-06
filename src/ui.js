@@ -563,7 +563,8 @@
       }
       const gc = S.gearCost(m2); const row = el('div', 'row'); row.style.marginTop = '10px';
       const bg = el('button', 'g', `장비 강화 ${gc.gold}금${gc.mats ? '+재료' + gc.mats : ''}`); bg.dataset.act = 'gear';
-      const gearWhy = !G.fac.smithy ? '대장간이 없어 강화할 수 없다 (시설 탭에서 건설)' : m2.gear >= G.fac.smithy ? `대장간 Lv${G.fac.smithy}의 강화 상한에 도달했다 (대장간 증축 필요)` : G.gold < gc.gold ? '금이 모자란다' : G.mats < gc.mats ? '재료가 모자란다' : '';
+      const smax = G.fac.smithy >= FACILITIES.smithy.max;
+      const gearWhy = !G.fac.smithy ? '대장간이 없어 강화할 수 없다 (시설 탭에서 건설)' : m2.gear >= G.fac.smithy ? (smax ? `장비 강화 최대치(Lv${G.fac.smithy})다. 대장간이 최대 레벨이라 더는 올릴 수 없다` : `대장간 Lv${G.fac.smithy}의 강화 상한에 도달했다 (대장간 증축 필요)`) : G.gold < gc.gold ? '금이 모자란다' : G.mats < gc.mats ? '재료가 모자란다' : ''; // b69
       if (gearWhy) { bg.disabled = true; bg.title = gearWhy; }
       const bt = el('button', 'g' + (m2.training ? ' pri' : ''), m2.training ? '훈련 중 (해제)' : '훈련'); bt.dataset.act = 'train'; if (m2.status !== 'idle' && !m2.training) bt.disabled = true;
       row.appendChild(bg); row.appendChild(bt); body.appendChild(row);
