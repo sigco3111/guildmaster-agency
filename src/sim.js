@@ -462,7 +462,7 @@
     if (s.day % 7 === 0 && s.lastRumorDay !== s.day) {
       s.lastRumorDay = s.day; let best = null, bg = 0;
       s.rivals.forEach(r => { const g = r.hist.length > 7 ? r.rep - r.hist[r.hist.length - 8] : 0; if (g > bg) { bg = g; best = r; } });
-      if (best && bg > 0) pushLog(s, `술집 소문: ${josaFix(best.name, '이/가')} 한 주 사이 평판이 ${Math.round(bg)} 올랐다. 주력은 ${TYPES[best.spec] ? TYPES[best.spec].name : '여러 일'}이라고 한다.`, 'sys');
+      if (best && bg > 0) pushLog(s, `술집 소문: ${josaFix(best.name, '이/가')} 한 주 사이 평판이 ${Math.round(bg)} 올랐다. 주력은 ${TYPES[best.spec] ? TYPES[best.spec].name : '여러 일'}${best.home && REGIONS[best.home] ? ', 거점은 ' + REGIONS[best.home].name : ''}이라고 한다.`, 'sys');
     }
     if (s.day >= 6 && s.day % 12 === 6 && s.lastGuildEv !== s.day) guildContest(s, R);
     const rk = guildRank(s);
